@@ -169,25 +169,24 @@ function DateStrip() {
 function CaloriesCard({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoals }) {
   const consumed = foods.reduce((total, food) => total + food.calories, 0);
   const remaining = Math.max(0, goals.calories - consumed);
-  const remainingPercentage = Math.min(100, Math.round((remaining / Math.max(1, goals.calories)) * 100));
   const consumedPercentage = Math.min(100, Math.round((consumed / Math.max(1, goals.calories)) * 100));
   const isOverTarget = consumed > goals.calories;
   return (
     <article className="calories-card">
       <div className="calories-copy">
-        <span className="eyebrow">Calories left</span>
-        <strong className="calories-number">{remaining}</strong>
+        <span className="eyebrow">Calories consumed</span>
+        <strong className="calories-number">{consumed}</strong>
         <span className="calories-caption">of {goals.calories} kcal daily target</span>
-        <div className="calories-detail"><span>Consumed</span><strong>{consumed} kcal</strong></div>
+        <div className="calories-detail"><span>Remaining</span><strong>{remaining} kcal</strong></div>
         <div className="calories-track" aria-label={`${consumedPercentage}% of daily calories consumed`}><span className={isOverTarget ? "calories-track--over" : ""} style={{ width: `${consumedPercentage}%` }} /></div>
         <span className={`calories-status ${isOverTarget ? "calories-status--over" : ""}`}>{isOverTarget ? `${consumed - goals.calories} kcal over target` : `${consumedPercentage}% of your daily budget used`}</span>
       </div>
       <div className="calories-visual">
-        <div className="calories-ring" style={{ "--ring-progress": `${remainingPercentage * 3.6}deg` } as CSSProperties} aria-label={`${remainingPercentage}% of your calories remain`}>
+        <div className="calories-ring" style={{ "--ring-progress": `${consumedPercentage * 3.6}deg` } as CSSProperties} aria-label={`${consumedPercentage}% of your calories consumed`}>
           <div className="ring-progress" />
-          <div className="ring-center">{remainingPercentage}%</div>
+          <div className="ring-center">{consumedPercentage}%</div>
         </div>
-        <div className="calories-legend"><span><i className="calories-legend-dot calories-legend-dot--consumed" />Consumed {consumed}</span><span><i className="calories-legend-dot calories-legend-dot--left" />Left {remaining}</span></div>
+        <div className="calories-legend"><span><i className="calories-legend-dot calories-legend-dot--consumed" />Consumed {consumed}</span><span><i className="calories-legend-dot calories-legend-dot--left" />Remaining {remaining}</span></div>
       </div>
     </article>
   );
@@ -443,10 +442,6 @@ function ScanScreen({ preview, frozen, onScan, onBarcode, onBack, onUpload, anal
       <div className="scanner-layout">
         <div className={`scanner-stage ${cameraReady ? "scanner-stage--camera" : ""} ${frozen ? "scanner-stage--frozen" : ""}`} style={imageStyle}>
           {frozen ? <div className="scanner-captured-image" style={{ backgroundImage: `url("${preview}")` }} aria-label="Captured meal preview" /> : <video ref={videoRef} className="scanner-video" autoPlay playsInline muted aria-label="Live camera preview" />}
-          <div className="scanner-overlay">
-            <div className="scan-corner scan-corner--tl" /><div className="scan-corner scan-corner--tr" /><div className="scan-corner scan-corner--bl" /><div className="scan-corner scan-corner--br" />
-            <span>{cameraReady ? "Center your entire meal" : cameraError ? "Use upload if camera is blocked" : "Starting camera…"}</span>
-          </div>
           <button type="button" className="stage-back" onClick={onBack} aria-label="Go back"><ArrowLeft size={20} /></button>
           <div className="scanner-top-label"><ScanLine size={16} /> {mode === "barcode" ? "Barcode scanner" : mode === "label" ? "Nutrition label" : cameraReady ? "Live camera" : "Starting camera"}</div>
           <button type="button" className="flash-button" aria-label="Toggle flash"><span>ϟ</span></button>
