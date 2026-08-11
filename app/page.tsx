@@ -1,5 +1,5 @@
-import CalCulatorApp from "@/components/CalCulatorApp";
+import AuthGate from "@/components/AuthGate";
 
 export default function HomePage() {
-  return <CalCulatorApp />;
+  return <AuthGate />;
 }

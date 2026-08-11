@@ -2,7 +2,9 @@
 
 import Image from "next/image";
 import { useEffect, useState, type ChangeEvent, type CSSProperties } from "react";
+import type { User } from "firebase/auth";
 import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
+import type { DailyGoals, UserPlan } from "@/lib/plan";
 import {
   ArrowLeft,
   Barcode,
@@ -46,7 +48,6 @@ type FoodEntry = {
 };
 
 type ManualFood = { name: string; calories: number; protein: number; carbs: number; fats: number; amount: string };
-type DailyGoals = { calories: number; protein: number; carbs: number; fats: number };
 
 const dates = [
   { day: "Mon", number: 13 },
@@ -83,17 +84,11 @@ const initialFoods: FoodEntry[] = [
   },
 ];
 
-const macroCards = [
-  { label: "Protein", value: "45g", target: "55 / 100 g", color: "coral", icon: Utensils },
-  { label: "Carbs", value: "89g", target: "111 / 200 g", color: "orange", icon: Wheat },
-  { label: "Fats", value: "48g", target: "52 / 100 g", color: "blue", icon: HeartPulse },
-] as const;
-
 function IconBadge({ children, color = "coral" }: { children: React.ReactNode; color?: string }) {
   return <span className={`icon-badge icon-badge--${color}`}>{children}</span>;
 }
 
-function Sidebar({ screen, onNavigate }: { screen: Screen; onNavigate: (next: Screen) => void }) {
+function Sidebar({ screen, onNavigate, user, onSignOut }: { screen: Screen; onNavigate: (next: Screen) => void; user: User; onSignOut: () => void }) {
   const items = [
     { label: "Today", icon: House, screen: "today" as const },
     { label: "Plan", icon: CalendarIcon, screen: "plan" as const },
@@ -124,14 +119,14 @@ function Sidebar({ screen, onNavigate }: { screen: Screen; onNavigate: (next: Sc
           );
         })}
       </nav>
-      <div className="account-card">
-        <div className="avatar">AM</div>
+      <button type="button" className="account-card" onClick={onSignOut} title="Sign out">
+        <div className="avatar">{(user.displayName || user.email || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</div>
         <div>
-          <strong>Alex Morgan</strong>
-          <span>Personal plan</span>
+          <strong>{user.displayName || user.email || "Your account"}</strong>
+          <span>Sign out</span>
         </div>
         <ChevronRight size={17} className="account-chevron" />
-      </div>
+      </button>
     </aside>
   );
 }
@@ -192,25 +187,28 @@ function DateStrip() {
   );
 }
 
-function CaloriesCard() {
+function CaloriesCard({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoals }) {
+  const consumed = foods.reduce((total, food) => total + food.calories, 0);
+  const remaining = Math.max(0, goals.calories - consumed);
+  const percentage = Math.min(100, Math.round((consumed / Math.max(1, goals.calories)) * 100));
   return (
     <article className="calories-card">
       <div>
         <span className="eyebrow">Calories left</span>
-        <strong className="calories-number">1250</strong>
-        <span className="calories-caption">Calories left</span>
+        <strong className="calories-number">{remaining}</strong>
+        <span className="calories-caption">of {goals.calories} kcal daily target</span>
       </div>
-      <div className="calories-ring" aria-label="1250 calories left out of 2500">
+      <div className="calories-ring" aria-label={`${remaining} calories left out of ${goals.calories}`}>
         <div className="ring-progress" />
-        <div className="ring-center">50%</div>
+        <div className="ring-center">{percentage}%</div>
         <span className="ring-min">0</span>
-        <span className="ring-max">2500</span>
+        <span className="ring-max">{goals.calories}</span>
       </div>
     </article>
   );
 }
 
-function MacroCard({ label, value, target, color, icon: Icon }: (typeof macroCards)[number]) {
+function MacroCard({ label, value, target, color, icon: Icon }: { label: string; value: string; target: string; color: string; icon: typeof Utensils }) {
   return (
     <article className={`macro-card macro-card--${color}`}>
       <div className="macro-heading"><span>{label}</span><Icon size={19} strokeWidth={1.7} /></div>
@@ -240,7 +238,13 @@ function FoodRow({ food, onSelect }: { food: FoodEntry; onSelect: () => void }) 
   );
 }
 
-function TodayScreen({ foods, onScan, onManual, onSelectFood }: { foods: FoodEntry[]; onScan: () => void; onManual: () => void; onSelectFood: () => void }) {
+function TodayScreen({ foods, goals, onScan, onManual, onSelectFood }: { foods: FoodEntry[]; goals: DailyGoals; onScan: () => void; onManual: () => void; onSelectFood: () => void }) {
+  const consumed = foods.reduce((total, food) => ({ protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { protein: 0, carbs: 0, fats: 0 });
+  const macroCards = [
+    { label: "Protein", value: `${consumed.protein}g`, target: `${consumed.protein} / ${goals.protein} g`, color: "coral", icon: Utensils },
+    { label: "Carbs", value: `${consumed.carbs}g`, target: `${consumed.carbs} / ${goals.carbs} g`, color: "orange", icon: Wheat },
+    { label: "Fats", value: `${consumed.fats}g`, target: `${consumed.fats} / ${goals.fats} g`, color: "blue", icon: HeartPulse },
+  ];
   return (
     <section className="screen screen--today">
       <div className="screen-heading">
@@ -252,7 +256,7 @@ function TodayScreen({ foods, onScan, onManual, onSelectFood }: { foods: FoodEnt
       </div>
       <DateStrip />
       <div className="summary-grid">
-        <CaloriesCard />
+        <CaloriesCard foods={foods} goals={goals} />
         {macroCards.map((card) => <MacroCard key={card.label} {...card} />)}
       </div>
       <section className="recent-section">
@@ -428,7 +432,14 @@ async function imageToDataUrl(source: string) {
   });
 }
 
-export default function CalCulatorApp() {
+type CalCulatorAppProps = {
+  user: User;
+  plan: UserPlan;
+  onPlanSave: (goals: DailyGoals) => Promise<void>;
+  onSignOut: () => void;
+};
+
+export default function CalCulatorApp({ user, plan, onPlanSave, onSignOut }: CalCulatorAppProps) {
   const [screen, setScreen] = useState<Screen>("today");
   const [foods, setFoods] = useState<FoodEntry[]>(initialFoods);
   const [scanPreview, setScanPreview] = useState("/food/pancakes.png");
@@ -440,8 +451,7 @@ export default function CalCulatorApp() {
   const [diaryLoaded, setDiaryLoaded] = useState(false);
   const [recipes, setRecipes] = useState<ManualFood[]>([]);
   const [recipesLoaded, setRecipesLoaded] = useState(false);
-  const [goals, setGoals] = useState<DailyGoals>({ calories: 2500, protein: 100, carbs: 200, fats: 100 });
-  const [goalsLoaded, setGoalsLoaded] = useState(false);
+  const [goals, setGoals] = useState<DailyGoals>(plan);
 
   useEffect(() => {
     const loadSavedData = window.setTimeout(() => {
@@ -450,14 +460,11 @@ export default function CalCulatorApp() {
         if (saved) setFoods(JSON.parse(saved) as FoodEntry[]);
         const savedRecipes = window.localStorage.getItem("calculator-recipes");
         if (savedRecipes) setRecipes(JSON.parse(savedRecipes) as ManualFood[]);
-        const savedGoals = window.localStorage.getItem("calculator-daily-goals");
-        if (savedGoals) setGoals(JSON.parse(savedGoals) as DailyGoals);
       } catch {
         // Keep the visual starter diary if local storage is unavailable.
       } finally {
         setDiaryLoaded(true);
         setRecipesLoaded(true);
-        setGoalsLoaded(true);
       }
     }, 0);
     return () => window.clearTimeout(loadSavedData);
@@ -470,10 +477,6 @@ export default function CalCulatorApp() {
   useEffect(() => {
     if (recipesLoaded) window.localStorage.setItem("calculator-recipes", JSON.stringify(recipes));
   }, [recipes, recipesLoaded]);
-
-  useEffect(() => {
-    if (goalsLoaded) window.localStorage.setItem("calculator-daily-goals", JSON.stringify(goals));
-  }, [goals, goalsLoaded]);
 
   const handleUpload = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -543,7 +546,10 @@ export default function CalCulatorApp() {
   };
 
   const saveRecipe = (food: ManualFood) => setRecipes((current) => [food, ...current.filter((recipe) => recipe.name !== food.name)]);
-  const saveGoals = (next: DailyGoals) => setGoals(next);
+  const saveGoals = (next: DailyGoals) => {
+    setGoals(next);
+    void onPlanSave(next);
+  };
 
   const navigate = (next: Screen) => {
     setMobileSidebar(false);
@@ -553,10 +559,10 @@ export default function CalCulatorApp() {
   return (
     <main className="app-shell">
       <div className={`mobile-sidebar-backdrop ${mobileSidebar ? "mobile-sidebar-backdrop--visible" : ""}`} onClick={() => setMobileSidebar(false)} />
-      <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} /></div>
+      <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} onSignOut={onSignOut} /></div>
       <div className="app-content">
         <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? "Today" : screen === "scan" ? "Scan food" : screen === "result" ? "Nutrition result" : screen === "manual" ? "Add food" : screen === "plan" ? "Daily goals" : "Progress"} />
-        {screen === "today" && <TodayScreen foods={foods} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} />}
+        {screen === "today" && <TodayScreen foods={foods} goals={goals} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} />}
         {screen === "scan" && <ScanScreen preview={scanPreview} onScan={showResult} onBarcode={lookupBarcode} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} error={scanError} />}
         {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} />}
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
