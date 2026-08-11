@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
 import type { User } from "firebase/auth";
 import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
+import { accentOptions, getCopy, getLocale, themeOptions, type AppCopy, type AppPreferences, type LanguageCode } from "@/lib/i18n";
 import type { ActivityLevel, DailyGoals, GoalType, PlanInputs, Sex, UserPlan } from "@/lib/plan";
 import {
   ArrowLeft,
@@ -17,6 +18,7 @@ import {
   CircleHelp,
   Clock3,
   Flame,
+  Globe2,
   HeartPulse,
   House,
   Info,
@@ -67,22 +69,22 @@ function startOfWeek(date: Date) {
   return result;
 }
 
-function formatDate(date: Date, options: Intl.DateTimeFormatOptions) {
-  return new Intl.DateTimeFormat("en-US", options).format(date);
+function formatDate(date: Date, options: Intl.DateTimeFormatOptions, locale = "en-US") {
+  return new Intl.DateTimeFormat(locale, options).format(date);
 }
 
 function IconBadge({ children, color = "coral" }: { children: React.ReactNode; color?: string }) {
   return <span className={`icon-badge icon-badge--${color}`}>{children}</span>;
 }
 
-function Sidebar({ screen, onNavigate, user, plan, onSignOut }: { screen: Screen; onNavigate: (next: Screen) => void; user: User; plan: UserPlan; onSignOut: () => void }) {
+function Sidebar({ screen, onNavigate, user, plan, onSignOut, copy }: { screen: Screen; onNavigate: (next: Screen) => void; user: User; plan: UserPlan; onSignOut: () => void; copy: AppCopy }) {
   const items = [
-    { label: "Today", icon: House, screen: "today" as const },
-    { label: "Plan", icon: CalendarIcon, screen: "plan" as const },
-    { label: "Meals", icon: Utensils, screen: "manual" as const },
-    { label: "Scan food", icon: Camera, screen: "scan" as const },
-    { label: "Progress", icon: ChartNoAxesCombined, screen: "progress" as const },
-    { label: "Settings", icon: Settings, screen: "settings" as const },
+    { label: copy.today, icon: House, screen: "today" as const },
+    { label: copy.plan, icon: CalendarIcon, screen: "plan" as const },
+    { label: copy.meals, icon: Utensils, screen: "manual" as const },
+    { label: copy.scanFood, icon: Camera, screen: "scan" as const },
+    { label: copy.progress, icon: ChartNoAxesCombined, screen: "progress" as const },
+    { label: copy.settings, icon: Settings, screen: "settings" as const },
   ];
 
   return (
@@ -105,11 +107,11 @@ function Sidebar({ screen, onNavigate, user, plan, onSignOut }: { screen: Screen
           );
         })}
       </nav>
-      <button type="button" className="account-card" onClick={onSignOut} title="Sign out">
+      <button type="button" className="account-card" onClick={onSignOut} title={copy.signOut}>
         <div className="avatar">{(plan.name || user.displayName || user.email || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</div>
         <div>
           <strong>{plan.name || user.displayName || user.email || "Your account"}</strong>
-          <span>Sign out</span>
+          <span>{copy.signOut}</span>
         </div>
         <ChevronRight size={17} className="account-chevron" />
       </button>
@@ -143,19 +145,19 @@ function Header({ onMenu, title }: { onMenu: () => void; title: string }) {
   );
 }
 
-function MobileNav({ screen, onNavigate, onScan }: { screen: Screen; onNavigate: (next: Screen) => void; onScan: () => void }) {
+function MobileNav({ screen, onNavigate, onScan, copy }: { screen: Screen; onNavigate: (next: Screen) => void; onScan: () => void; copy: AppCopy }) {
   return (
     <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
-      <button type="button" className={screen === "today" ? "mobile-nav-item mobile-nav-item--active" : "mobile-nav-item"} onClick={() => onNavigate("today")}><House size={17} /><span>Home</span></button>
-      <button type="button" className={`mobile-nav-item ${screen === "plan" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("plan")}><CalendarIcon size={17} /><span>Plan</span></button>
-      <button type="button" className="mobile-scan-button" onClick={onScan} aria-label="Scan food"><Camera size={18} /></button>
-      <button type="button" className={`mobile-nav-item ${screen === "progress" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("progress")}><ChartNoAxesCombined size={17} /><span>Analysis</span></button>
-      <button type="button" className={`mobile-nav-item ${screen === "settings" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("settings")}><Settings size={17} /><span>Settings</span></button>
+      <button type="button" className={screen === "today" ? "mobile-nav-item mobile-nav-item--active" : "mobile-nav-item"} onClick={() => onNavigate("today")}><House size={17} /><span>{copy.home}</span></button>
+      <button type="button" className={`mobile-nav-item ${screen === "plan" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("plan")}><CalendarIcon size={17} /><span>{copy.plan}</span></button>
+      <button type="button" className="mobile-scan-button" onClick={onScan} aria-label={copy.scanFood}><Camera size={18} /></button>
+      <button type="button" className={`mobile-nav-item ${screen === "progress" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("progress")}><ChartNoAxesCombined size={17} /><span>{copy.analysis}</span></button>
+      <button type="button" className={`mobile-nav-item ${screen === "settings" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("settings")}><Settings size={17} /><span>{copy.settings}</span></button>
     </nav>
   );
 }
 
-function DateStrip({ selectedDate, onSelectDate }: { selectedDate: string; onSelectDate: (next: string) => void }) {
+function DateStrip({ selectedDate, onSelectDate, locale }: { selectedDate: string; onSelectDate: (next: string) => void; locale: string }) {
   const selected = dateFromKey(selectedDate);
   const [weekStart, setWeekStart] = useState(() => startOfWeek(selected));
   const todayKey = dateKey(new Date());
@@ -172,8 +174,8 @@ function DateStrip({ selectedDate, onSelectDate }: { selectedDate: string; onSel
         {dates.map((date) => {
           const key = dateKey(date);
           const active = key === selectedDate;
-          return <button key={key} type="button" className={`date-cell ${active ? "date-cell--active" : ""}`} onClick={() => onSelectDate(key)} aria-label={formatDate(date, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}>
-            <span>{formatDate(date, { weekday: "short" })}</span>
+          return <button key={key} type="button" className={`date-cell ${active ? "date-cell--active" : ""}`} onClick={() => onSelectDate(key)} aria-label={formatDate(date, { weekday: "long", month: "long", day: "numeric", year: "numeric" }, locale)}>
+            <span>{formatDate(date, { weekday: "short" }, locale)}</span>
             <strong>{date.getDate()}</strong>
             {key === todayKey && <i>Today</i>}
           </button>
@@ -184,7 +186,7 @@ function DateStrip({ selectedDate, onSelectDate }: { selectedDate: string; onSel
   );
 }
 
-function CaloriesCard({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoals }) {
+function CaloriesCard({ foods, goals, copy }: { foods: FoodEntry[]; goals: DailyGoals; copy: AppCopy }) {
   const consumed = foods.reduce((total, food) => total + food.calories, 0);
   const remaining = Math.max(0, goals.calories - consumed);
   const consumedPercentage = Math.min(100, Math.round((consumed / Math.max(1, goals.calories)) * 100));
@@ -192,19 +194,19 @@ function CaloriesCard({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoals 
   return (
     <article className="calories-card">
       <div className="calories-copy">
-        <span className="eyebrow">Calories consumed</span>
+        <span className="eyebrow">{copy.caloriesConsumed}</span>
         <strong className="calories-number">{consumed}</strong>
-        <span className="calories-caption">of {goals.calories} kcal daily target</span>
-        <div className="calories-detail"><span>Remaining</span><strong>{remaining} kcal</strong></div>
+        <span className="calories-caption">{goals.calories} kcal {copy.dailyTarget}</span>
+        <div className="calories-detail"><span>{copy.remaining}</span><strong>{remaining} kcal</strong></div>
         <div className="calories-track" aria-label={`${consumedPercentage}% of daily calories consumed`}><span className={isOverTarget ? "calories-track--over" : ""} style={{ width: `${consumedPercentage}%` }} /></div>
-        <span className={`calories-status ${isOverTarget ? "calories-status--over" : ""}`}>{isOverTarget ? `${consumed - goals.calories} kcal over target` : `${consumedPercentage}% of your daily budget used`}</span>
+        <span className={`calories-status ${isOverTarget ? "calories-status--over" : ""}`}>{isOverTarget ? `${consumed - goals.calories} kcal ${copy.overTarget}` : `${consumedPercentage}% ${copy.budgetUsed}`}</span>
       </div>
       <div className="calories-visual">
         <div className="calories-ring" style={{ "--ring-progress": `${consumedPercentage * 3.6}deg` } as CSSProperties} aria-label={`${consumedPercentage}% of your calories consumed`}>
           <div className="ring-progress" />
           <div className="ring-center">{consumedPercentage}%</div>
         </div>
-        <div className="calories-legend"><span><i className="calories-legend-dot calories-legend-dot--consumed" />Consumed {consumed}</span><span><i className="calories-legend-dot calories-legend-dot--left" />Remaining {remaining}</span></div>
+        <div className="calories-legend"><span><i className="calories-legend-dot calories-legend-dot--consumed" />{copy.consumed} {consumed}</span><span><i className="calories-legend-dot calories-legend-dot--left" />{copy.remaining} {remaining}</span></div>
       </div>
     </article>
   );
@@ -222,59 +224,59 @@ function MacroCard({ label, value, target, color, icon: Icon }: { label: string;
   );
 }
 
-function FoodRow({ food, onSelect }: { food: FoodEntry; onSelect: () => void }) {
+function FoodRow({ food, onSelect, copy }: { food: FoodEntry; onSelect: () => void; copy: AppCopy }) {
   return (
     <button type="button" className="food-row" onClick={onSelect}>
       <div className="food-thumbnail"><Image src={food.image} alt="" fill sizes="64px" /></div>
       <div className="food-info">
         <strong>{food.name}</strong>
         <span><Clock3 size={14} /> {food.time}</span>
-        <span><Flame size={14} /> {food.calories} calories</span>
+        <span><Flame size={14} /> {food.calories} {copy.caloriesConsumed.toLowerCase()}</span>
       </div>
       <div className="food-macros">
-        <span><b className="macro-dot macro-dot--coral" />{food.protein}g<small>Protein</small></span>
-        <span><b className="macro-dot macro-dot--orange" />{food.carbs}g<small>Carbs</small></span>
-        <span><b className="macro-dot macro-dot--blue" />{food.fats}g<small>Fats</small></span>
+        <span><b className="macro-dot macro-dot--coral" />{food.protein}g<small>{copy.protein}</small></span>
+        <span><b className="macro-dot macro-dot--orange" />{food.carbs}g<small>{copy.carbs}</small></span>
+        <span><b className="macro-dot macro-dot--blue" />{food.fats}g<small>{copy.fats}</small></span>
       </div>
       <ChevronRight size={20} className="food-chevron" />
     </button>
   );
 }
 
-function TodayScreen({ foods, goals, selectedDate, onSelectDate, onScan, onManual, onSelectFood }: { foods: FoodEntry[]; goals: DailyGoals; selectedDate: string; onSelectDate: (next: string) => void; onScan: () => void; onManual: () => void; onSelectFood: () => void }) {
+function TodayScreen({ foods, goals, selectedDate, onSelectDate, onScan, onManual, onSelectFood, copy, locale }: { foods: FoodEntry[]; goals: DailyGoals; selectedDate: string; onSelectDate: (next: string) => void; onScan: () => void; onManual: () => void; onSelectFood: () => void; copy: AppCopy; locale: string }) {
   const consumed = foods.reduce((total, food) => ({ protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { protein: 0, carbs: 0, fats: 0 });
   const macroCards = [
-    { label: "Protein", value: consumed.protein, target: goals.protein, color: "coral", icon: Utensils },
-    { label: "Carbs", value: consumed.carbs, target: goals.carbs, color: "orange", icon: Wheat },
-    { label: "Fats", value: consumed.fats, target: goals.fats, color: "blue", icon: HeartPulse },
+    { label: copy.protein, value: consumed.protein, target: goals.protein, color: "coral", icon: Utensils },
+    { label: copy.carbs, value: consumed.carbs, target: goals.carbs, color: "orange", icon: Wheat },
+    { label: copy.fats, value: consumed.fats, target: goals.fats, color: "blue", icon: HeartPulse },
   ];
   return (
     <section className="screen screen--today">
       <div className="screen-heading">
         <div>
-          <span className="kicker">{formatDate(dateFromKey(selectedDate), { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</span>
-          <h1>Today</h1>
+          <span className="kicker">{formatDate(dateFromKey(selectedDate), { weekday: "long", month: "long", day: "numeric", year: "numeric" }, locale)}</span>
+          <h1>{copy.today}</h1>
         </div>
-        <div className="screen-heading-actions"><button type="button" className="secondary-button secondary-button--compact" onClick={onManual}><Plus size={16} /> Add food</button><button type="button" className="primary-button primary-button--compact" onClick={onScan}><Camera size={17} /> Scan food</button></div>
+        <div className="screen-heading-actions"><button type="button" className="secondary-button secondary-button--compact" onClick={onManual}><Plus size={16} /> {copy.addFood}</button><button type="button" className="primary-button primary-button--compact" onClick={onScan}><Camera size={17} /> {copy.scanFood}</button></div>
       </div>
-      <DateStrip selectedDate={selectedDate} onSelectDate={onSelectDate} />
+      <DateStrip selectedDate={selectedDate} onSelectDate={onSelectDate} locale={locale} />
       <div className="summary-grid">
-        <CaloriesCard foods={foods} goals={goals} />
+        <CaloriesCard foods={foods} goals={goals} copy={copy} />
         {macroCards.map((card) => <MacroCard key={card.label} {...card} />)}
       </div>
       <section className="recent-section">
         <div className="section-heading">
-          <div><span className="kicker">Your log</span><h2>Recently uploaded</h2></div>
-          {foods.length > 0 && <button type="button" className="text-button" onClick={onScan}>View all <ChevronRight size={16} /></button>}
+          <div><span className="kicker">{copy.yourLog}</span><h2>{copy.recentlyUploaded}</h2></div>
+          {foods.length > 0 && <button type="button" className="text-button" onClick={onScan}>{copy.viewAll} <ChevronRight size={16} /></button>}
         </div>
         <div className="food-list">
-          {foods.length === 0 ? <div className="food-empty"><div className="food-empty-icon"><Camera size={20} /></div><div><strong>No meals logged yet</strong><span>Scan your first plate or add a meal manually. Your real uploads will appear here.</span></div><button type="button" className="secondary-button" onClick={onScan}>Scan first meal</button></div> : foods.map((food) => <FoodRow key={`${food.name}-${food.time}`} food={food} onSelect={onSelectFood} />)}
+          {foods.length === 0 ? <div className="food-empty"><div className="food-empty-icon"><Camera size={20} /></div><div><strong>{copy.noMeals}</strong><span>{copy.noMealsDescription}</span></div><button type="button" className="secondary-button" onClick={onScan}>{copy.scanFirstMeal}</button></div> : foods.map((food) => <FoodRow key={`${food.name}-${food.time}`} food={food} onSelect={onSelectFood} copy={copy} />)}
         </div>
       </section>
       <section className="tip-strip">
         <div className="tip-icon"><Sparkles size={18} /></div>
-        <div><strong>Keep it simple today</strong><span>One more protein-rich meal keeps you on track.</span></div>
-        <button type="button" className="ghost-button">See plan</button>
+        <div><strong>{copy.keepItSimple}</strong><span>{copy.keepItSimpleDescription}</span></div>
+        <button type="button" className="ghost-button">{copy.seePlan}</button>
       </section>
     </section>
   );
@@ -340,15 +342,27 @@ function ProgressScreen({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoal
   return <section className="screen screen--progress"><div className="screen-heading"><div><span className="kicker">Last 7 days</span><h1>Progress</h1></div><span className="progress-period">Today</span></div><div className="progress-grid">{stats.map((stat) => <article className={`progress-card progress-card--${stat.color}`} key={stat.label}><span>{stat.label}</span><strong>{stat.value}<small> / {stat.target}{stat.label === "Calories" ? " kcal" : " g"}</small></strong><div className="progress-bar"><i style={{ width: `${Math.min(100, (stat.value / Math.max(1, stat.target)) * 100)}%` }} /></div></article>)}</div><section className="recent-section progress-history"><div className="section-heading"><div><span className="kicker">Your activity</span><h2>Logged meals</h2></div></div>{foods.map((food) => <div className="history-row" key={`${food.name}-${food.time}`}><span>{food.name}</span><strong>{food.calories} kcal</strong><small>{food.time}</small></div>)}</section></section>;
 }
 
-function SettingsScreen({ user, plan, onSaveInterview, onSignOut, onClearLocalData }: { user: User; plan: UserPlan; onSaveInterview: (inputs: PlanInputs) => Promise<UserPlan>; onSignOut: () => void; onClearLocalData: () => void }) {
+function SettingsScreen({ user, plan, preferences, onSavePreferences, onSaveInterview, onSignOut, onClearLocalData, copy }: { user: User; plan: UserPlan; preferences: AppPreferences; onSavePreferences: (nextPreferences: AppPreferences) => Promise<void>; onSaveInterview: (inputs: PlanInputs) => Promise<UserPlan>; onSignOut: () => void; onClearLocalData: () => void; copy: AppCopy }) {
   const [draft, setDraft] = useState<PlanInputs>({ name: plan.name, age: plan.age, sex: plan.sex, heightCm: plan.heightCm, weightKg: plan.weightKg, activity: plan.activity, goal: plan.goal });
   const [units, setUnits] = useState<"metric" | "imperial">(() => typeof window !== "undefined" && window.localStorage.getItem("calculator-units") === "imperial" ? "imperial" : "metric");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [clearArmed, setClearArmed] = useState(false);
+  const [preferenceSaving, setPreferenceSaving] = useState(false);
   const update = <K extends keyof PlanInputs>(key: K, value: PlanInputs[K]) => { setDraft((current) => ({ ...current, [key]: value })); setSaved(false); };
   const changeUnits = (next: "metric" | "imperial") => { setUnits(next); window.localStorage.setItem("calculator-units", next); };
+  const changePreferences = async (changes: Partial<AppPreferences>) => {
+    const nextPreferences = { ...preferences, ...changes };
+    setPreferenceSaving(true);
+    try {
+      await onSavePreferences(nextPreferences);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "No se pudieron guardar las preferencias.");
+    } finally {
+      setPreferenceSaving(false);
+    }
+  };
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaving(true);
@@ -368,22 +382,32 @@ function SettingsScreen({ user, plan, onSaveInterview, onSignOut, onClearLocalDa
   const provider = user.providerData.some((item) => item.providerId === "google.com") ? "Google" : "Email y contraseña";
   return (
     <section className="screen screen--settings">
-      <div className="screen-heading"><div><span className="kicker">Account &amp; preferences</span><h1>Settings</h1></div><span className="plan-status"><Check size={15} /> Private account</span></div>
+      <div className="screen-heading"><div><span className="kicker">{copy.accountPreferences}</span><h1>{copy.settings}</h1></div><span className="plan-status"><Check size={15} /> {copy.privateAccount}</span></div>
       <div className="settings-layout">
         <div className="settings-main">
-          <article className="settings-card settings-profile-card"><div className="settings-profile-avatar">{(user.displayName || user.email || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</div><div><span className="kicker">Your account</span><h2>{plan.name || user.displayName || "Your plan"}</h2><p>{user.email}</p><small>Signed in with {provider}</small></div><button type="button" className="text-button" onClick={onSignOut}><LogOut size={15} /> Sign out</button></article>
+          <article className="settings-card settings-profile-card"><div className="settings-profile-avatar">{(user.displayName || user.email || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</div><div><span className="kicker">{copy.account}</span><h2>{plan.name || user.displayName || "Your plan"}</h2><p>{user.email}</p><small>Signed in with {provider}</small></div><button type="button" className="text-button" onClick={onSignOut}><LogOut size={15} /> {copy.signOut}</button></article>
           <article className="settings-card"><div className="settings-card-heading"><div><span className="kicker">Initial interview</span><h2>About you</h2><p>Update these answers whenever your routine or goal changes. We’ll recalculate your daily targets.</p></div><span className="settings-step">Saved privately</span></div>
             <form className="settings-form" onSubmit={submit}>
-              <label className="settings-field settings-field--wide">Your name<input value={draft.name} onChange={(event) => update("name", event.target.value)} autoComplete="name" required /></label>
+              <label className="settings-field settings-field--wide">{copy.yourName}<input value={draft.name} onChange={(event) => update("name", event.target.value)} autoComplete="name" required /></label>
               <div className="settings-form-grid"><label className="settings-field">Age<input type="number" min="13" max="100" value={draft.age} onChange={(event) => update("age", Number(event.target.value))} required /></label><label className="settings-field">Sex<select value={draft.sex} onChange={(event) => update("sex", event.target.value as Sex)}><option value="female">Female</option><option value="male">Male</option><option value="other">Prefer not to say</option></select></label><label className="settings-field">Height ({units === "metric" ? "cm" : "in"})<input type="number" min={units === "metric" ? "120" : "47"} max={units === "metric" ? "230" : "91"} value={displayHeight} onChange={(event) => update("heightCm", units === "metric" ? Number(event.target.value) : Number(event.target.value) * 2.54)} required /></label><label className="settings-field">Weight ({units === "metric" ? "kg" : "lb"})<input type="number" min={units === "metric" ? "35" : "77"} max={units === "metric" ? "300" : "660"} value={displayWeight} onChange={(event) => update("weightKg", units === "metric" ? Number(event.target.value) : Number(event.target.value) / 2.20462)} required /></label></div>
-              <div className="settings-section-label">Activity level</div><div className="settings-choice-grid">{([ ["low", "Mostly seated", "Little structured exercise"], ["moderate", "Active", "Exercise a few times a week"], ["high", "Very active", "Frequent training or active work"] ] as const).map(([value, label, description]) => <button key={value} type="button" className={`settings-choice ${draft.activity === value ? "settings-choice--active" : ""}`} onClick={() => update("activity", value as ActivityLevel)}><strong>{label}</strong><small>{description}</small></button>)}</div>
-              <div className="settings-section-label">Main goal</div><div className="settings-choice-grid settings-choice-grid--goals">{([ ["lose", "Lose weight", "A steady calorie deficit"], ["maintain", "Maintain", "Stay close to your needs"], ["gain", "Build strength", "A gentle calorie surplus"] ] as const).map(([value, label, description]) => <button key={value} type="button" className={`settings-choice ${draft.goal === value ? "settings-choice--active" : ""}`} onClick={() => update("goal", value as GoalType)}><strong>{label}</strong><small>{description}</small></button>)}</div>
-              {error && <p className="auth-error" role="alert">{error}</p>}{saved && <p className="auth-notice" role="status">Interview saved. Your daily targets were recalculated.</p>}
+              <div className="settings-section-label">{copy.activityLevel}</div><div className="settings-choice-grid">{([ ["low", copy.mostlySeated, copy.littleExercise], ["moderate", copy.active, copy.exerciseFewTimes], ["high", copy.veryActive, copy.frequentTraining] ] as const).map(([value, label, description]) => <button key={value} type="button" className={`settings-choice ${draft.activity === value ? "settings-choice--active" : ""}`} onClick={() => update("activity", value as ActivityLevel)}><strong>{label}</strong><small>{description}</small></button>)}</div>
+              <div className="settings-section-label">{copy.mainGoal}</div><div className="settings-choice-grid settings-choice-grid--goals">{([ ["lose", copy.loseWeight, copy.calorieDeficit], ["maintain", copy.maintain, copy.stayClose], ["gain", copy.buildStrength, copy.calorieSurplus] ] as const).map(([value, label, description]) => <button key={value} type="button" className={`settings-choice ${draft.goal === value ? "settings-choice--active" : ""}`} onClick={() => update("goal", value as GoalType)}><strong>{label}</strong><small>{description}</small></button>)}</div>
+              {error && <p className="auth-error" role="alert">{error}</p>}{saved && <p className="auth-notice" role="status">{copy.interviewSaved}</p>}
               <div className="settings-form-actions"><span><Sparkles size={15} /> Current target: {plan.calories} kcal</span><button type="submit" className="dark-button" disabled={saving}>{saving ? "Saving…" : "Save & recalculate"}<Check size={16} /></button></div>
             </form>
           </article>
         </div>
         <aside className="settings-aside">
+          <article className="settings-card settings-preferences-card">
+            <div className="settings-card-heading"><div><span className="kicker">{copy.display}</span><h2>{copy.language}</h2><p>{copy.languageHelp}</p></div><Globe2 size={19} /></div>
+            <label className="preference-select-label"><span>{copy.language}</span><select value={preferences.language} disabled={preferenceSaving} onChange={(event) => { void changePreferences({ language: event.target.value as LanguageCode }); }}><option value="es">Español</option><option value="eu">Euskera</option><option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es-419">Español (Latinoamérica)</option></select></label>
+          </article>
+          <article className="settings-card settings-preferences-card">
+            <div className="settings-card-heading"><div><span className="kicker">{copy.appearance}</span><h2>{copy.style}</h2><p>{copy.appearanceHelp}</p></div><Sparkles size={19} /></div>
+            <div className="preference-options preference-options--themes">{themeOptions.map((option) => <button key={option.code} type="button" className={`preference-option preference-option--theme ${preferences.theme === option.code ? "preference-option--active" : ""}`} onClick={() => { void changePreferences({ theme: option.code }); }} disabled={preferenceSaving}><span className="theme-swatch" style={{ backgroundColor: option.swatch }} /><span><strong>{option.label}</strong><small>{option.description}</small></span></button>)}</div>
+            <div className="preference-label">{copy.accentColor}</div>
+            <div className="preference-accent-options">{accentOptions.map((option) => <button key={option.code} type="button" className={`accent-option ${preferences.accent === option.code ? "accent-option--active" : ""}`} onClick={() => { void changePreferences({ accent: option.code }); }} disabled={preferenceSaving} aria-label={option.label}><span className="accent-dot" style={{ backgroundColor: option.color }} /><span>{option.label}</span></button>)}</div>
+          </article>
           <article className="settings-card"><div className="settings-card-heading"><div><span className="kicker">Display</span><h2>Units</h2></div></div><div className="settings-unit-toggle"><button type="button" className={units === "metric" ? "settings-unit--active" : ""} onClick={() => changeUnits("metric")}>Metric<span>cm · kg</span></button><button type="button" className={units === "imperial" ? "settings-unit--active" : ""} onClick={() => changeUnits("imperial")}>Imperial<span>in · lb</span></button></div><p className="settings-help">Your choice only changes how measurements are shown. Plans are always calculated consistently.</p></article>
           <article className="settings-card settings-target-card"><span className="kicker">Current plan</span><h2>{plan.calories} <small>kcal</small></h2><div className="settings-target-row"><span>Protein</span><strong>{plan.protein}g</strong></div><div className="settings-target-row"><span>Carbs</span><strong>{plan.carbs}g</strong></div><div className="settings-target-row"><span>Fats</span><strong>{plan.fats}g</strong></div><p className="settings-help">Edit the interview to refresh these numbers automatically.</p></article>
           <article className="settings-card settings-data-card"><span className="kicker">This device</span><h2>Local meal data</h2><p>Your current food log and saved recipes are stored in this browser.</p><button type="button" className="danger-button" onClick={() => { if (clearArmed) { onClearLocalData(); setClearArmed(false); } else setClearArmed(true); }}>{clearArmed ? "Tap again to clear" : "Clear meal history"}</button>{clearArmed && <button type="button" className="text-button settings-cancel-clear" onClick={() => setClearArmed(false)}>Cancel</button>}</article>
@@ -572,12 +596,16 @@ async function imageToDataUrl(source: string) {
 type CalCulatorAppProps = {
   user: User;
   plan: UserPlan;
+  preferences: AppPreferences;
+  onPreferencesSave: (nextPreferences: AppPreferences) => Promise<void>;
   onPlanSave: (goals: DailyGoals) => Promise<void>;
   onInterviewSave: (inputs: PlanInputs) => Promise<UserPlan>;
   onSignOut: () => void;
 };
 
-export default function CalCulatorApp({ user, plan, onPlanSave, onInterviewSave, onSignOut }: CalCulatorAppProps) {
+export default function CalCulatorApp({ user, plan, preferences, onPreferencesSave, onPlanSave, onInterviewSave, onSignOut }: CalCulatorAppProps) {
+  const copy = getCopy(preferences.language);
+  const locale = getLocale(preferences.language);
   const [screen, setScreen] = useState<Screen>("today");
   const [foods, setFoods] = useState<FoodEntry[]>([]);
   const [scanPreview, setScanPreview] = useState("/food/pancakes.png");
@@ -592,6 +620,10 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onInterviewSave,
   const [recipesLoaded, setRecipesLoaded] = useState(false);
   const [goals, setGoals] = useState<DailyGoals>(plan);
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   useEffect(() => {
     const loadSavedData = window.setTimeout(() => {
@@ -730,19 +762,19 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onInterviewSave,
   };
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-theme={preferences.theme} data-accent={preferences.accent}>
       <div className={`mobile-sidebar-backdrop ${mobileSidebar ? "mobile-sidebar-backdrop--visible" : ""}`} onClick={() => setMobileSidebar(false)} />
-      <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} plan={plan} onSignOut={onSignOut} /></div>
+      <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} plan={plan} onSignOut={onSignOut} copy={copy} /></div>
       <div className="app-content">
-        <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? "Today" : screen === "scan" ? "Scan food" : screen === "result" ? "Nutrition result" : screen === "manual" ? "Add food" : screen === "plan" ? "Daily goals" : screen === "progress" ? "Progress" : "Settings"} />
-        {screen === "today" && <TodayScreen foods={foods.filter((food) => food.date === selectedDate)} goals={goals} selectedDate={selectedDate} onSelectDate={setSelectedDate} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} />}
+        <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? copy.today : screen === "scan" ? copy.scanFood : screen === "result" ? copy.nutritionResult : screen === "manual" ? copy.addFood : screen === "plan" ? copy.dailyGoals : screen === "progress" ? copy.progress : copy.settings} />
+        {screen === "today" && <TodayScreen foods={foods.filter((food) => food.date === selectedDate)} goals={goals} selectedDate={selectedDate} onSelectDate={setSelectedDate} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} copy={copy} locale={locale} />}
         {screen === "scan" && <ScanScreen preview={scanPreview} frozen={scanFrozen} onScan={showResult} onBarcode={lookupBarcode} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} error={scanError} />}
         {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} onEditItemGrams={editItemGrams} />}
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
         {screen === "plan" && <PlanScreen goals={goals} onSave={saveGoals} />}
         {screen === "progress" && <ProgressScreen foods={foods} goals={goals} />}
-        {screen === "settings" && <SettingsScreen user={user} plan={plan} onSaveInterview={saveInterview} onSignOut={onSignOut} onClearLocalData={clearLocalData} />}
-        <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} />
+        {screen === "settings" && <SettingsScreen user={user} plan={plan} preferences={preferences} onSavePreferences={onPreferencesSave} onSaveInterview={saveInterview} onSignOut={onSignOut} onClearLocalData={clearLocalData} copy={copy} />}
+        <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} copy={copy} />
       </div>
     </main>
   );

@@ -15,6 +15,7 @@ import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { ArrowRight, Check, Globe2, LockKeyhole, Sparkles } from "lucide-react";
 import CalCulatorApp from "@/components/CalCulatorApp";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
+import { defaultPreferences, type AppPreferences } from "@/lib/i18n";
 import { calculatePlan, type ActivityLevel, type DailyGoals, type GoalType, type PlanInputs, type Sex, type UserPlan } from "@/lib/plan";
 
 type AuthMode = "login" | "signup";
@@ -175,6 +176,7 @@ function OnboardingScreen({ user, onComplete }: { user: User; onComplete: (input
 export default function AuthGate() {
   const [user, setUser] = useState<User | null>(null);
   const [plan, setPlan] = useState<UserPlan | null>(null);
+  const [preferences, setPreferences] = useState<AppPreferences>(defaultPreferences);
   const [authReady, setAuthReady] = useState(!firebaseConfigured);
   const [planLoading, setPlanLoading] = useState(false);
 
@@ -184,6 +186,7 @@ export default function AuthGate() {
       setUser(nextUser);
       if (!nextUser || !db) {
         setPlan(null);
+        setPreferences(defaultPreferences);
         setPlanLoading(false);
         setAuthReady(true);
         return;
@@ -192,9 +195,12 @@ export default function AuthGate() {
       void (async () => {
         try {
           const snapshot = await getDoc(doc(db, "users", nextUser.uid, "profile", "plan"));
+          const preferencesSnapshot = await getDoc(doc(db, "users", nextUser.uid, "profile", "preferences"));
           setPlan(snapshot.exists() ? snapshot.data() as UserPlan : null);
+          setPreferences(preferencesSnapshot.exists() ? { ...defaultPreferences, ...(preferencesSnapshot.data() as Partial<AppPreferences>) } : defaultPreferences);
         } catch {
           setPlan(null);
+          setPreferences(defaultPreferences);
         } finally {
           setPlanLoading(false);
           setAuthReady(true);
@@ -221,9 +227,15 @@ export default function AuthGate() {
     setPlan((current) => current ? { ...current, ...goals } : current);
   };
 
+  const savePreferences = async (nextPreferences: AppPreferences) => {
+    if (!user || !db) throw new Error("Firebase todavía no está conectado.");
+    await setDoc(doc(db, "users", user.uid, "profile", "preferences"), { ...nextPreferences, updatedAt: serverTimestamp() }, { merge: true });
+    setPreferences(nextPreferences);
+  };
+
   if (!firebaseConfigured || !auth || !db) return <ConfigNotice />;
   if (!authReady || (user && planLoading)) return <main className="app-loading"><div className="loading-mark">CalCulator</div><div className="processing-spinner" /><p>Preparing your personal space…</p></main>;
   if (!user) return <AuthScreen />;
   if (!plan) return <OnboardingScreen user={user} onComplete={createPlan} />;
-  return <CalCulatorApp user={user} plan={plan} onPlanSave={updateGoals} onInterviewSave={savePlan} onSignOut={() => { if (auth) void signOut(auth); }} />;
+  return <CalCulatorApp user={user} plan={plan} preferences={preferences} onPreferencesSave={savePreferences} onPlanSave={updateGoals} onInterviewSave={savePlan} onSignOut={() => { if (auth) void signOut(auth); }} />;
 }
