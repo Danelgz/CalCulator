@@ -8,7 +8,6 @@ import type { ActivityLevel, DailyGoals, GoalType, PlanInputs, Sex, UserPlan } f
 import {
   ArrowLeft,
   Barcode,
-  Bell,
   BookOpen,
   Camera,
   ChartNoAxesCombined,
@@ -41,6 +40,7 @@ type ScanMode = "food" | "label";
 type FoodEntry = {
   name: string;
   image: string;
+  date: string;
   time: string;
   calories: number;
   protein: number;
@@ -50,19 +50,26 @@ type FoodEntry = {
 
 type ManualFood = { name: string; calories: number; protein: number; carbs: number; fats: number; amount: string };
 
-const dates = [
-  { day: "Mon", number: 13 },
-  { day: "Tue", number: 14 },
-  { day: "Wed", number: 15 },
-  { day: "Thu", number: 16 },
-  { day: "Fri", number: 17 },
-  { day: "Sat", number: 18, active: true },
-  { day: "Sun", number: 19 },
-  { day: "Mon", number: 20 },
-  { day: "Tue", number: 21 },
-  { day: "Wed", number: 22 },
-  { day: "Thu", number: 23 },
-];
+function dateKey(date: Date) {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function dateFromKey(key: string) {
+  return new Date(`${key}T12:00:00`);
+}
+
+function startOfWeek(date: Date) {
+  const result = new Date(date);
+  result.setHours(12, 0, 0, 0);
+  const day = (result.getDay() + 6) % 7;
+  result.setDate(result.getDate() - day);
+  return result;
+}
+
+function formatDate(date: Date, options: Intl.DateTimeFormatOptions) {
+  return new Intl.DateTimeFormat("en-US", options).format(date);
+}
 
 function IconBadge({ children, color = "coral" }: { children: React.ReactNode; color?: string }) {
   return <span className={`icon-badge icon-badge--${color}`}>{children}</span>;
@@ -130,7 +137,6 @@ function Header({ onMenu, title }: { onMenu: () => void; title: string }) {
       <button type="button" className="mobile-menu" onClick={onMenu} aria-label="Open menu"><Menu size={21} /></button>
       <div className="mobile-title">{title}</div>
       <div className="topbar-actions">
-        <button type="button" className="round-icon" aria-label="Notifications"><Bell size={20} strokeWidth={1.8} /></button>
         <button type="button" className="round-icon" aria-label="Help"><CircleHelp size={20} strokeWidth={1.8} /></button>
       </div>
     </header>
@@ -149,19 +155,31 @@ function MobileNav({ screen, onNavigate, onScan }: { screen: Screen; onNavigate:
   );
 }
 
-function DateStrip() {
+function DateStrip({ selectedDate, onSelectDate }: { selectedDate: string; onSelectDate: (next: string) => void }) {
+  const selected = dateFromKey(selectedDate);
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(selected));
+  const todayKey = dateKey(new Date());
+  const dates = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(weekStart);
+    date.setDate(weekStart.getDate() + index);
+    return date;
+  });
+
   return (
     <div className="date-strip">
-      <button type="button" className="date-arrow" aria-label="Previous day"><ChevronLeft size={19} /></button>
+      <button type="button" className="date-arrow" aria-label="Previous week" onClick={() => setWeekStart((current) => { const next = new Date(current); next.setDate(next.getDate() - 7); return next; })}><ChevronLeft size={19} /></button>
       <div className="date-list">
-        {dates.map((date) => (
-          <button key={`${date.day}-${date.number}`} type="button" className={`date-cell ${date.active ? "date-cell--active" : ""}`}>
-            <span>{date.day}</span>
-            <strong>{date.number}</strong>
+        {dates.map((date) => {
+          const key = dateKey(date);
+          const active = key === selectedDate;
+          return <button key={key} type="button" className={`date-cell ${active ? "date-cell--active" : ""}`} onClick={() => onSelectDate(key)} aria-label={formatDate(date, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}>
+            <span>{formatDate(date, { weekday: "short" })}</span>
+            <strong>{date.getDate()}</strong>
+            {key === todayKey && <i>Today</i>}
           </button>
-        ))}
+        })}
       </div>
-      <button type="button" className="date-arrow" aria-label="Next day"><ChevronRight size={19} /></button>
+      <button type="button" className="date-arrow" aria-label="Next week" onClick={() => setWeekStart((current) => { const next = new Date(current); next.setDate(next.getDate() + 7); return next; })}><ChevronRight size={19} /></button>
     </div>
   );
 }
@@ -223,7 +241,7 @@ function FoodRow({ food, onSelect }: { food: FoodEntry; onSelect: () => void }) 
   );
 }
 
-function TodayScreen({ foods, goals, onScan, onManual, onSelectFood }: { foods: FoodEntry[]; goals: DailyGoals; onScan: () => void; onManual: () => void; onSelectFood: () => void }) {
+function TodayScreen({ foods, goals, selectedDate, onSelectDate, onScan, onManual, onSelectFood }: { foods: FoodEntry[]; goals: DailyGoals; selectedDate: string; onSelectDate: (next: string) => void; onScan: () => void; onManual: () => void; onSelectFood: () => void }) {
   const consumed = foods.reduce((total, food) => ({ protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { protein: 0, carbs: 0, fats: 0 });
   const macroCards = [
     { label: "Protein", value: consumed.protein, target: goals.protein, color: "coral", icon: Utensils },
@@ -234,12 +252,12 @@ function TodayScreen({ foods, goals, onScan, onManual, onSelectFood }: { foods: 
     <section className="screen screen--today">
       <div className="screen-heading">
         <div>
-          <span className="kicker">Saturday, March 22</span>
+          <span className="kicker">{formatDate(dateFromKey(selectedDate), { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</span>
           <h1>Today</h1>
         </div>
         <div className="screen-heading-actions"><button type="button" className="secondary-button secondary-button--compact" onClick={onManual}><Plus size={16} /> Add food</button><button type="button" className="primary-button primary-button--compact" onClick={onScan}><Camera size={17} /> Scan food</button></div>
       </div>
-      <DateStrip />
+      <DateStrip selectedDate={selectedDate} onSelectDate={onSelectDate} />
       <div className="summary-grid">
         <CaloriesCard foods={foods} goals={goals} />
         {macroCards.map((card) => <MacroCard key={card.label} {...card} />)}
@@ -269,17 +287,16 @@ function ManualScreen({ recipes, onBack, onCreate, onSaveRecipe }: { recipes: Ma
   const submit = (event: React.FormEvent) => { event.preventDefault(); if (!food.name.trim()) return; if (saveRecipe) onSaveRecipe(food); onCreate(food); };
   return (
     <section className="screen screen--manual">
-      <div className="screen-heading"><div><span className="kicker">Library &amp; recipes</span><h1>Add food</h1></div><button type="button" className="round-icon" onClick={onBack} aria-label="Go back"><ArrowLeft size={19} /></button></div>
+      <div className="screen-heading"><div><span className="kicker">Your food library</span><h1>Add food</h1></div><button type="button" className="round-icon" onClick={onBack} aria-label="Go back"><ArrowLeft size={19} /></button></div>
       <div className="manual-layout">
-        <form className="manual-card" onSubmit={submit}>
-          <span className="kicker">Manual entry</span><h2>What did you eat?</h2>
-          <label>Food or recipe<input value={food.name} onChange={(event) => update("name", event.target.value)} placeholder="e.g. Chicken rice bowl" required /></label>
-          <label>Portion<input value={food.amount} onChange={(event) => update("amount", event.target.value)} placeholder="e.g. 1 bowl" /></label>
-          <div className="manual-nutrients"><label>Calories<input type="number" min="0" value={food.calories || ""} onChange={(event) => update("calories", event.target.value)} /></label><label>Protein (g)<input type="number" min="0" value={food.protein || ""} onChange={(event) => update("protein", event.target.value)} /></label><label>Carbs (g)<input type="number" min="0" value={food.carbs || ""} onChange={(event) => update("carbs", event.target.value)} /></label><label>Fats (g)<input type="number" min="0" value={food.fats || ""} onChange={(event) => update("fats", event.target.value)} /></label></div>
-          <label className="recipe-check"><input type="checkbox" checked={saveRecipe} onChange={(event) => setSaveRecipe(event.target.checked)} /> Save this as a recipe</label>
-          <button type="submit" className="dark-button"><Check size={17} /> Review nutrition</button>
+        <form className="manual-card manual-entry-card" onSubmit={submit}>
+          <div className="manual-card-intro"><div className="manual-intro-icon"><Utensils size={22} /></div><div><span className="kicker">Manual entry</span><h2>Build a meal in seconds</h2><p>Add the food, portion and nutrition. We’ll use it to update today’s totals.</p></div></div>
+          <div className="manual-fields"><label>Food or recipe<input value={food.name} onChange={(event) => update("name", event.target.value)} placeholder="e.g. Chicken rice bowl" required /></label><label>Portion size<input value={food.amount} onChange={(event) => update("amount", event.target.value)} placeholder="e.g. 1 bowl" /></label></div>
+          <div className="manual-section-heading"><div><span className="kicker">Nutrition per portion</span><strong>What’s on the plate?</strong></div><span>All values are estimates</span></div>
+          <div className="manual-nutrients"><label><span>Calories</span><div className="manual-input-wrap"><input type="number" min="0" value={food.calories || ""} onChange={(event) => update("calories", event.target.value)} placeholder="0" /><small>kcal</small></div></label><label><span>Protein</span><div className="manual-input-wrap"><input type="number" min="0" value={food.protein || ""} onChange={(event) => update("protein", event.target.value)} placeholder="0" /><small>g</small></div></label><label><span>Carbs</span><div className="manual-input-wrap"><input type="number" min="0" value={food.carbs || ""} onChange={(event) => update("carbs", event.target.value)} placeholder="0" /><small>g</small></div></label><label><span>Fats</span><div className="manual-input-wrap"><input type="number" min="0" value={food.fats || ""} onChange={(event) => update("fats", event.target.value)} placeholder="0" /><small>g</small></div></label></div>
+          <div className="manual-form-footer"><label className="recipe-check"><input type="checkbox" checked={saveRecipe} onChange={(event) => setSaveRecipe(event.target.checked)} /><span><strong>Save as a recipe</strong><small>Quickly add it next time</small></span></label><button type="submit" className="dark-button"><Check size={17} /> Review nutrition</button></div>
         </form>
-        <aside className="manual-card recipe-list"><span className="kicker">Saved recipes</span><h2>Quick add</h2>{recipes.length === 0 ? <p>No saved recipes yet. Save one from the form and it will appear here.</p> : recipes.map((recipe) => <button type="button" key={recipe.name} onClick={() => onCreate(recipe)}><span>{recipe.name}</span><small>{recipe.calories} kcal · {recipe.amount}</small></button>)}</aside>
+        <aside className="manual-side-column"><article className="manual-card recipe-list"><div className="manual-side-heading"><div><span className="kicker">Saved recipes</span><h2>Quick add</h2></div><span className="recipe-count">{recipes.length}</span></div>{recipes.length === 0 ? <div className="recipe-empty"><div className="recipe-empty-icon"><Sparkles size={17} /></div><p>Save a meal as a recipe and it will appear here for one-tap logging.</p></div> : <div className="recipe-items">{recipes.map((recipe) => <button type="button" key={recipe.name} onClick={() => onCreate(recipe)}><span>{recipe.name}</span><small>{recipe.calories} kcal · {recipe.amount}</small><ChevronRight size={15} /></button>)}</div>}</article><article className="manual-tip"><div className="tip-icon"><Info size={17} /></div><div><strong>Keep portions consistent</strong><span>Use the same bowl, plate or serving description each time for better tracking.</span></div></article></aside>
       </div>
     </section>
   );
@@ -496,13 +513,17 @@ function ResultMetric({ icon: Icon, label, value, unit, color, onEdit }: { icon:
   return <article className={`result-metric result-metric--${color}`}><Icon size={19} strokeWidth={1.8} /><span>{label}</span><strong>{value}<small>{unit}</small></strong><button type="button" onClick={onEdit} aria-label={`Edit ${label}`}><Pencil size={13} /></button></article>;
 }
 
-function ResultScreen({ analysis, preview, servings, onServingsChange, onDone, onFix, onEditTotal }: { analysis: FoodAnalysis; preview: string; servings: number; onServingsChange: (next: number) => void; onDone: () => void; onFix: () => void; onEditTotal: (key: "calories" | "proteinGrams" | "carbsGrams" | "fatGrams", value: number) => void }) {
+function ResultScreen({ analysis, preview, servings, onServingsChange, onDone, onFix, onEditTotal, onEditItemGrams }: { analysis: FoodAnalysis; preview: string; servings: number; onServingsChange: (next: number) => void; onDone: () => void; onFix: () => void; onEditTotal: (key: "calories" | "proteinGrams" | "carbsGrams" | "fatGrams", value: number) => void; onEditItemGrams: (index: number, grams: number) => void }) {
   const scaled = scaleAnalysis(analysis, servings);
   const askForEdit = (key: "calories" | "proteinGrams" | "carbsGrams" | "fatGrams", label: string, current: number) => {
     const value = window.prompt(`Ajusta ${label.toLowerCase()}`, String(current));
     if (value === null) return;
     const next = Number(value.replace(",", "."));
     if (Number.isFinite(next) && next >= 0) onEditTotal(key, Math.round(next / Math.max(1, servings)));
+  };
+  const updateItemGrams = (index: number, value: string) => {
+    const grams = Number(value.replace(",", "."));
+    if (Number.isFinite(grams) && grams >= 0) onEditItemGrams(index, Math.round(grams / Math.max(1, servings)));
   };
   const calloutClasses = ["callout--blueberries", "callout--syrup", "callout--pancakes"];
   return (
@@ -516,7 +537,7 @@ function ResultScreen({ analysis, preview, servings, onServingsChange, onDone, o
           <div className="result-photo-image" style={{ backgroundImage: `url("${preview}")` }} />
           <button type="button" className="stage-back" onClick={onFix} aria-label="Edit scan"><ArrowLeft size={20} /></button>
           <span className="result-photo-label"><Check size={15} /> Meal detected</span>
-          {analysis.items.slice(0, 3).map((item, index) => <IngredientCallout key={`${item.name}-${index}`} className={calloutClasses[index]} name={item.name} amount={item.amount} />)}
+          {analysis.items.slice(0, 3).map((item, index) => <IngredientCallout key={`${item.name}-${index}`} className={calloutClasses[index]} name={item.name} amount={`${item.grams * Math.max(1, servings)} g`} />)}
         </div>
         <div className="result-panel">
           <div className="result-meta"><span className="meal-type"><Utensils size={16} /> {analysis.category}</span><QuantityControl servings={servings} onChange={onServingsChange} /></div>
@@ -527,6 +548,7 @@ function ResultScreen({ analysis, preview, servings, onServingsChange, onDone, o
             <ResultMetric icon={Utensils} label="Protein" value={String(scaled.total.proteinGrams)} unit="g" color="pink" onEdit={() => askForEdit("proteinGrams", "proteínas", scaled.total.proteinGrams)} />
             <ResultMetric icon={HeartPulse} label="Fats" value={String(scaled.total.fatGrams)} unit="g" color="blue" onEdit={() => askForEdit("fatGrams", "grasas", scaled.total.fatGrams)} />
           </div>
+          <section className="result-items"><div className="result-items-heading"><strong>Detected foods</strong><span>Edit portion in grams</span></div>{analysis.items.map((item, index) => <div className="result-item-row" key={`${item.name}-${index}`}><div className="result-item-info"><strong>{item.name}</strong><span>{item.amount} · {item.calories} kcal</span></div><label className="result-grams-input"><input type="number" min="0" value={item.grams * Math.max(1, servings)} onChange={(event) => updateItemGrams(index, event.target.value)} aria-label={`${item.name} grams`} /><span>g</span></label></div>)}</section>
           <div className="health-card"><div><HeartPulse size={20} /><span>Health score</span></div><strong>{analysis.healthScore}/10</strong><div className="health-bar"><span style={{ width: `${analysis.healthScore * 10}%` }} /></div></div>
           <div className="result-actions"><button type="button" className="secondary-button" onClick={onFix}><Sparkles size={17} /> Fix Results</button><button type="button" className="dark-button" onClick={onDone}>Done</button></div>
         </div>
@@ -569,6 +591,7 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onInterviewSave,
   const [recipes, setRecipes] = useState<ManualFood[]>([]);
   const [recipesLoaded, setRecipesLoaded] = useState(false);
   const [goals, setGoals] = useState<DailyGoals>(plan);
+  const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
 
   useEffect(() => {
     const loadSavedData = window.setTimeout(() => {
@@ -576,7 +599,7 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onInterviewSave,
         const saved = window.localStorage.getItem("calculator-food-log");
         if (saved) {
           const storedFoods = JSON.parse(saved) as FoodEntry[];
-          const userFoods = storedFoods.filter((food) => !((food.name === "Fattoush Salad" && food.image === "/food/fattoush.png") || (food.name === "Sweet Corn pancake bowl" && food.image === "/food/pancakes.png")));
+          const userFoods = storedFoods.filter((food) => !((food.name === "Fattoush Salad" && food.image === "/food/fattoush.png") || (food.name === "Sweet Corn pancake bowl" && food.image === "/food/pancakes.png"))).map((food) => ({ ...food, date: food.date || dateKey(new Date()) }));
           setFoods(userFoods);
         }
         const savedRecipes = window.localStorage.getItem("calculator-recipes");
@@ -654,14 +677,26 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onInterviewSave,
   const saveMeal = () => {
     const saved = scaleAnalysis(analysis, servings);
     setFoods((current) => [
-      { name: saved.mealName, image: scanPreview, time: new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }), calories: saved.total.calories, protein: saved.total.proteinGrams, carbs: saved.total.carbsGrams, fats: saved.total.fatGrams },
-      ...current.filter((food) => food.name !== saved.mealName),
+      { name: saved.mealName, image: scanPreview, date: selectedDate, time: new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }), calories: saved.total.calories, protein: saved.total.proteinGrams, carbs: saved.total.carbsGrams, fats: saved.total.fatGrams },
+      ...current.filter((food) => food.name !== saved.mealName || food.date !== selectedDate),
     ]);
     setScreen("today");
   };
 
   const editTotal = (key: "calories" | "proteinGrams" | "carbsGrams" | "fatGrams", value: number) => {
     setAnalysis((current) => ({ ...current, total: { ...current.total, [key]: value } }));
+  };
+
+  const editItemGrams = (index: number, grams: number) => {
+    setAnalysis((current) => {
+      const items = current.items.map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+        const factor = item.grams > 0 ? grams / item.grams : 1;
+        return { ...item, grams, calories: Math.round(item.calories * factor), proteinGrams: Math.round(item.proteinGrams * factor), carbsGrams: Math.round(item.carbsGrams * factor), fatGrams: Math.round(item.fatGrams * factor) };
+      });
+      const total = items.reduce((sum, item) => ({ calories: sum.calories + item.calories, proteinGrams: sum.proteinGrams + item.proteinGrams, carbsGrams: sum.carbsGrams + item.carbsGrams, fatGrams: sum.fatGrams + item.fatGrams }), { calories: 0, proteinGrams: 0, carbsGrams: 0, fatGrams: 0 });
+      return { ...current, items, total };
+    });
   };
 
   const createManualFood = (food: ManualFood) => {
@@ -700,9 +735,9 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onInterviewSave,
       <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} plan={plan} onSignOut={onSignOut} /></div>
       <div className="app-content">
         <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? "Today" : screen === "scan" ? "Scan food" : screen === "result" ? "Nutrition result" : screen === "manual" ? "Add food" : screen === "plan" ? "Daily goals" : screen === "progress" ? "Progress" : "Settings"} />
-        {screen === "today" && <TodayScreen foods={foods} goals={goals} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} />}
+        {screen === "today" && <TodayScreen foods={foods.filter((food) => food.date === selectedDate)} goals={goals} selectedDate={selectedDate} onSelectDate={setSelectedDate} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} />}
         {screen === "scan" && <ScanScreen preview={scanPreview} frozen={scanFrozen} onScan={showResult} onBarcode={lookupBarcode} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} error={scanError} />}
-        {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} />}
+        {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} onEditItemGrams={editItemGrams} />}
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
         {screen === "plan" && <PlanScreen goals={goals} onSave={saveGoals} />}
         {screen === "progress" && <ProgressScreen foods={foods} goals={goals} />}
