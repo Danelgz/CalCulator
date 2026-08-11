@@ -110,7 +110,7 @@ export async function POST(request: Request) {
 
   try {
     const response = await ai.models.generateContent({
-      model: process.env.GEMINI_FOOD_MODEL ?? "gemini-2.5-flash-lite",
+      model: process.env.GEMINI_FOOD_MODEL ?? "gemini-3.1-flash-lite",
       contents: [
         { inlineData: { mimeType: image.mimeType, data: image.data } },
         { text: `Analyze this ${mode}. Identify separate foods and estimate portions. If this is a label, read the serving values shown. Return all text in Spanish. Calories and macros must describe the whole visible portion. Never present the result as medical advice; include uncertainty in assumptions.` },

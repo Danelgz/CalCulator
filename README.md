@@ -33,7 +33,7 @@ Sin `GEMINI_API_KEY`, la interfaz sigue disponible pero el análisis visual mues
 
 ## Vercel
 
-El proyecto está conectado al repositorio privado de GitHub y a Vercel. Añade `GEMINI_API_KEY` como variable de entorno de producción en Vercel para activar el análisis real; `GEMINI_FOOD_MODEL` es opcional y por defecto usa `gemini-2.5-flash-lite`.
+El proyecto está conectado al repositorio privado de GitHub y a Vercel. Añade `GEMINI_API_KEY` como variable de entorno de producción en Vercel para activar el análisis real; `GEMINI_FOOD_MODEL` es opcional y por defecto usa `gemini-3.1-flash-lite`.
 
 Las credenciales de Gemini se usan únicamente en `app/api/analyze-food/route.ts` y nunca se exponen al navegador.
 
