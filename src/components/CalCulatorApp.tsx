@@ -21,6 +21,7 @@ import {
   HeartPulse,
   House,
   Info,
+  LogOut,
   Menu,
   Minus,
   MoreHorizontal,
@@ -158,14 +159,14 @@ function Header({ onMenu, title }: { onMenu: () => void; title: string }) {
   );
 }
 
-function MobileNav({ screen, onNavigate, onScan }: { screen: Screen; onNavigate: (next: Screen) => void; onScan: () => void }) {
+function MobileNav({ screen, onNavigate, onScan, onSignOut }: { screen: Screen; onNavigate: (next: Screen) => void; onScan: () => void; onSignOut: () => void }) {
   return (
     <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
       <button type="button" className={screen === "today" ? "mobile-nav-item mobile-nav-item--active" : "mobile-nav-item"} onClick={() => onNavigate("today")}><House size={17} /><span>Home</span></button>
       <button type="button" className={`mobile-nav-item ${screen === "plan" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("plan")}><CalendarIcon size={17} /><span>Plan</span></button>
       <button type="button" className="mobile-scan-button" onClick={onScan} aria-label="Scan food"><Camera size={18} /></button>
       <button type="button" className={`mobile-nav-item ${screen === "progress" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("progress")}><ChartNoAxesCombined size={17} /><span>Analysis</span></button>
-      <button type="button" className="mobile-nav-item"><Settings size={17} /><span>Settings</span></button>
+      <button type="button" className="mobile-nav-item" onClick={onSignOut}><LogOut size={17} /><span>Sign out</span></button>
     </nav>
   );
 }
@@ -568,7 +569,7 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onSignOut }: Cal
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
         {screen === "plan" && <PlanScreen goals={goals} onSave={saveGoals} />}
         {screen === "progress" && <ProgressScreen foods={foods} goals={goals} />}
-        <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} />
+        <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} onSignOut={onSignOut} />
       </div>
     </main>
   );
