@@ -237,7 +237,7 @@ function MacroCard({ label, value, target, color, icon: Icon }: { label: string;
 function FoodRow({ food, onSelect, copy }: { food: FoodEntry; onSelect: () => void; copy: AppCopy }) {
   return (
     <button type="button" className="food-row" onClick={onSelect}>
-      <div className="food-thumbnail"><Image src={food.image} alt="" fill sizes="64px" /></div>
+      <div className="food-thumbnail">{food.image ? <Image src={food.image} alt="" fill sizes="64px" unoptimized={food.image.startsWith("data:") || food.image.startsWith("blob:")} /> : <span className="food-thumbnail-placeholder"><Utensils size={19} /></span>}</div>
       <div className="food-info">
         <strong>{food.name}</strong>
         <span><Clock3 size={14} /> {food.time}</span>
@@ -657,6 +657,10 @@ function ScanScreen({ preview, frozen, onScan, onBarcode, onBack, onUpload, anal
 
   const capturePhoto = () => {
     if (mode === "barcode") return;
+    if (frozen && preview.startsWith("data:")) {
+      onScan(mode === "label" ? "label" : "food", preview);
+      return;
+    }
     const video = videoRef.current;
     if (!video || !cameraReady || !video.videoWidth || !video.videoHeight) {
       onScan(mode === "label" ? "label" : "food");
@@ -791,6 +795,15 @@ async function imageToDataUrl(source: string) {
   });
 }
 
+function blobToDataUrl(source: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("No se pudo preparar la imagen"));
+    reader.readAsDataURL(source);
+  });
+}
+
 type CalCulatorAppProps = {
   user: User;
   plan: UserPlan;
@@ -816,6 +829,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<FoodAnalysis>(demoAnalysis);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [lastCapturedImage, setLastCapturedImage] = useState<string | null>(null);
   const [diaryLoaded, setDiaryLoaded] = useState(false);
   const [recipes, setRecipes] = useState<ManualFood[]>([]);
   const [recipesLoaded, setRecipesLoaded] = useState(false);
@@ -874,12 +888,19 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
     if (waterLoaded) window.localStorage.setItem(`calculator-water-log-${user.uid}`, JSON.stringify(waterByDate));
   }, [waterByDate, waterLoaded, user.uid]);
 
-  const handleUpload = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file) return;
-    setScanPreview(URL.createObjectURL(file));
-    setScanFrozen(true);
-    setScanError(null);
+    try {
+      const imageDataUrl = await blobToDataUrl(file);
+      setScanPreview(imageDataUrl);
+      setLastCapturedImage(imageDataUrl);
+      setScanFrozen(true);
+      setScanError(null);
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : "No se pudo preparar la imagen.");
+    }
   };
 
   const showResult = async (mode: ScanMode = "food", capturedImage?: string) => {
@@ -888,6 +909,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
     setScanError(null);
     if (capturedImage) {
       setScanPreview(capturedImage);
+      setLastCapturedImage(capturedImage);
       setScanFrozen(true);
     }
     setAnalyzing(true);
@@ -929,7 +951,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   const saveMeal = () => {
     const saved = scaleAnalysis(analysis, servings);
     setFoods((current) => [
-      { name: saved.mealName, image: scanPreview, date: selectedDate, time: new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }), calories: saved.total.calories, protein: saved.total.proteinGrams, carbs: saved.total.carbsGrams, fats: saved.total.fatGrams },
+      { name: saved.mealName, image: lastCapturedImage || "", date: selectedDate, time: new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }), calories: saved.total.calories, protein: saved.total.proteinGrams, carbs: saved.total.carbsGrams, fats: saved.total.fatGrams },
       ...current.filter((food) => food.name !== saved.mealName || food.date !== selectedDate),
     ]);
     setScreen("today");
@@ -954,6 +976,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   const createManualFood = (food: ManualFood) => {
     setAnalysis({ mealName: food.name, category: "Manual entry", confidence: 1, total: { calories: food.calories, proteinGrams: food.protein, carbsGrams: food.carbs, fatGrams: food.fats }, items: [{ name: food.name, amount: food.amount, grams: 0, calories: food.calories, proteinGrams: food.protein, carbsGrams: food.carbs, fatGrams: food.fats, confidence: 1 }], healthScore: 0, notes: ["Valores introducidos manualmente."], assumptions: [] });
     setScanPreview("/food/pancakes.png");
+    setLastCapturedImage(null);
     setServings(1);
     setScreen("result");
   };
@@ -982,7 +1005,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
 
   const navigate = (next: Screen) => {
     setMobileSidebar(false);
-    if (next === "scan" && screen !== "scan") setScanFrozen(false);
+    if (next === "scan" && screen !== "scan") { setScanFrozen(false); setLastCapturedImage(null); }
     setScreen(next);
   };
 
