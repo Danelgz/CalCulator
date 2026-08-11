@@ -15,7 +15,7 @@ import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { ArrowRight, Check, Globe2, LockKeyhole, Sparkles } from "lucide-react";
 import CalCulatorApp from "@/components/CalCulatorApp";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
-import { calculatePlan, type ActivityLevel, type GoalType, type PlanInputs, type Sex, type UserPlan } from "@/lib/plan";
+import { calculatePlan, type ActivityLevel, type DailyGoals, type GoalType, type PlanInputs, type Sex, type UserPlan } from "@/lib/plan";
 
 type AuthMode = "login" | "signup";
 
@@ -210,7 +210,7 @@ export default function AuthGate() {
     setPlan(nextPlan);
   };
 
-  const updateGoals = async (goals: UserPlan extends infer T ? T extends UserPlan ? Pick<T, "calories" | "protein" | "carbs" | "fats"> : never : never) => {
+  const updateGoals = async (goals: DailyGoals) => {
     if (!user || !db || !plan) return;
     await setDoc(doc(db, "users", user.uid, "profile", "plan"), { ...goals, updatedAt: serverTimestamp() }, { merge: true });
     setPlan((current) => current ? { ...current, ...goals } : current);
