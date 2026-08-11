@@ -8,6 +8,9 @@ export type AppPreferences = {
   theme: ThemeStyle;
   accent: AccentColor;
   assistantVoice: AssistantVoice;
+  assistantVoiceEnabled: boolean;
+  assistantRate: number;
+  assistantPitch: number;
 };
 
 export const defaultPreferences: AppPreferences = {
@@ -15,6 +18,9 @@ export const defaultPreferences: AppPreferences = {
   theme: "soft",
   accent: "coral",
   assistantVoice: "system",
+  assistantVoiceEnabled: true,
+  assistantRate: 1,
+  assistantPitch: 1,
 };
 
 export const languageOptions: Array<{ code: LanguageCode; label: string; locale: string }> = [
@@ -204,4 +210,34 @@ const voiceTranslations: Record<LanguageCode, VoiceCopy> = {
 
 export function getVoiceCopy(language: LanguageCode) {
   return voiceTranslations[language] || voiceTranslations.en;
+}
+
+export type VoiceSettingsCopy = { enabled: string; on: string; off: string; speed: string; pitch: string };
+
+const voiceSettingsTranslations: Record<LanguageCode, VoiceSettingsCopy> = {
+  en: { enabled: "Voice replies", on: "On", off: "Off", speed: "Speed", pitch: "Pitch" },
+  es: { enabled: "Respuestas con voz", on: "Activada", off: "Desactivada", speed: "Velocidad", pitch: "Tono" },
+  eu: { enabled: "Ahots bidezko erantzunak", on: "Aktibatuta", off: "Desaktibatuta", speed: "Abiadura", pitch: "Tonua" },
+  fr: { enabled: "Réponses vocales", on: "Activées", off: "Désactivées", speed: "Vitesse", pitch: "Tonalité" },
+  de: { enabled: "Sprachantworten", on: "An", off: "Aus", speed: "Geschwindigkeit", pitch: "Tonhöhe" },
+  "es-419": { enabled: "Respuestas con voz", on: "Activada", off: "Desactivada", speed: "Velocidad", pitch: "Tono" },
+};
+
+export function getVoiceSettingsCopy(language: LanguageCode) {
+  return voiceSettingsTranslations[language] || voiceSettingsTranslations.en;
+}
+
+export type ConversationCopy = { conversations: string; newConversation: string; current: string; deleteConversation: string };
+
+const conversationTranslations: Record<LanguageCode, ConversationCopy> = {
+  en: { conversations: "Conversations", newConversation: "New conversation", current: "Current conversation", deleteConversation: "Delete conversation" },
+  es: { conversations: "Conversaciones", newConversation: "Nueva conversación", current: "Conversación actual", deleteConversation: "Borrar conversación" },
+  eu: { conversations: "Elkarrizketak", newConversation: "Elkarrizketa berria", current: "Uneko elkarrizketa", deleteConversation: "Elkarrizketa ezabatu" },
+  fr: { conversations: "Conversations", newConversation: "Nouvelle conversation", current: "Conversation actuelle", deleteConversation: "Supprimer la conversation" },
+  de: { conversations: "Gespräche", newConversation: "Neues Gespräch", current: "Aktuelles Gespräch", deleteConversation: "Gespräch löschen" },
+  "es-419": { conversations: "Conversaciones", newConversation: "Nueva conversación", current: "Conversación actual", deleteConversation: "Borrar conversación" },
+};
+
+export function getConversationCopy(language: LanguageCode) {
+  return conversationTranslations[language] || conversationTranslations.en;
 }

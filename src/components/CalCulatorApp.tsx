@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } fro
 import type { User } from "firebase/auth";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
-import { accentOptions, getCoachCopy, getCopy, getLocale, getVoiceCopy, themeOptions, type AppCopy, type AppPreferences, type CoachCopy, type LanguageCode } from "@/lib/i18n";
+import { accentOptions, getCoachCopy, getConversationCopy, getCopy, getLocale, getVoiceCopy, getVoiceSettingsCopy, themeOptions, type AppCopy, type AppPreferences, type CoachCopy, type LanguageCode } from "@/lib/i18n";
 import { db } from "@/lib/firebase";
 import type { ActivityLevel, DailyGoals, GoalType, PlanInputs, Sex, UserPlan } from "@/lib/plan";
 import {
@@ -353,10 +353,14 @@ function ProgressScreen({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoal
 
 type CoachMessage = { role: "user" | "assistant"; content: string; attachmentType?: "image" | "audio" };
 type CoachAttachment = { type: "image" | "audio"; dataUrl: string };
+type CoachConversation = { id: string; title: string; messages: CoachMessage[]; updatedAt: number };
 
-function CoachScreen({ user, plan, foods, language, assistantVoice, coachCopy, copy }: { user: User; plan: UserPlan; foods: FoodEntry[]; language: LanguageCode; assistantVoice: AppPreferences["assistantVoice"]; coachCopy: CoachCopy; copy: AppCopy }) {
+function CoachScreen({ user, plan, foods, language, assistantVoice, assistantVoiceEnabled, assistantRate, assistantPitch, coachCopy, conversationCopy, copy }: { user: User; plan: UserPlan; foods: FoodEntry[]; language: LanguageCode; assistantVoice: AppPreferences["assistantVoice"]; assistantVoiceEnabled: boolean; assistantRate: number; assistantPitch: number; coachCopy: CoachCopy; conversationCopy: ReturnType<typeof getConversationCopy>; copy: AppCopy }) {
   const firstMessage: CoachMessage = { role: "assistant", content: `${coachCopy.title}. ${coachCopy.subtitle}` };
-  const [messages, setMessages] = useState<CoachMessage[]>([firstMessage]);
+  const initialConversation: CoachConversation = { id: "main", title: coachCopy.title, messages: [firstMessage], updatedAt: 0 };
+  const [conversations, setConversations] = useState<CoachConversation[]>([initialConversation]);
+  const [activeConversationId, setActiveConversationId] = useState("main");
+  const [conversationMenuOpen, setConversationMenuOpen] = useState(false);
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState<CoachAttachment | null>(null);
   const [busy, setBusy] = useState(false);
@@ -365,12 +369,17 @@ function CoachScreen({ user, plan, foods, language, assistantVoice, coachCopy, c
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const askCoachRef = useRef<((value?: string, nextAttachment?: CoachAttachment | null) => Promise<void>) | null>(null);
+  const activeConversation = conversations.find((conversation) => conversation.id === activeConversationId) || conversations[0] || initialConversation;
+  const messages = activeConversation.messages;
 
-  const persistMessages = async (nextMessages: CoachMessage[]) => {
+  const normalizeMessages = (stored: unknown): CoachMessage[] => Array.isArray(stored) ? stored.filter((message): message is Record<string, unknown> => Boolean(message && typeof message === "object" && (message as Record<string, unknown>).role && typeof (message as Record<string, unknown>).content === "string")).slice(-80).map((message): CoachMessage => ({ role: message.role === "user" ? "user" : "assistant", content: String(message.content), ...(message.attachmentType === "image" || message.attachmentType === "audio" ? { attachmentType: message.attachmentType as "image" | "audio" } : {}) })) : [];
+
+  const persistConversations = async (nextConversations: CoachConversation[], nextActiveId: string) => {
     if (!db) return;
-    const savedMessages = nextMessages.slice(-80).map(({ role, content, attachmentType }) => ({ role, content: content.slice(0, 7000), ...(attachmentType ? { attachmentType } : {}) }));
+    const savedConversations = nextConversations.slice(-12).map((conversation) => ({ id: conversation.id, title: conversation.title.slice(0, 80), updatedAt: conversation.updatedAt, messages: conversation.messages.slice(-80).map(({ role, content, attachmentType }) => ({ role, content: content.slice(0, 7000), ...(attachmentType ? { attachmentType } : {}) })) }));
     try {
-      await setDoc(doc(db, "users", user.uid, "profile", "coach"), { messages: savedMessages, updatedAt: serverTimestamp() }, { merge: true });
+      await setDoc(doc(db, "users", user.uid, "profile", "coach"), { conversations: savedConversations, activeConversationId: nextActiveId, updatedAt: serverTimestamp() }, { merge: true });
     } catch (saveError) {
       console.error("Could not save coach conversation", saveError);
     }
@@ -383,17 +392,23 @@ function CoachScreen({ user, plan, foods, language, assistantVoice, coachCopy, c
         if (!db) return;
         try {
           const snapshot = await getDoc(doc(db, "users", user.uid, "profile", "coach"));
-          const stored = snapshot.data()?.messages;
-          if (!active || !Array.isArray(stored)) return;
-          const validMessages: CoachMessage[] = stored.filter((message): message is Record<string, unknown> => Boolean(message && typeof message === "object" && (message as Record<string, unknown>).role && typeof (message as Record<string, unknown>).content === "string")).slice(-80).map((message): CoachMessage => ({ role: message.role === "user" ? "user" : "assistant", content: String(message.content), ...(message.attachmentType === "image" || message.attachmentType === "audio" ? { attachmentType: message.attachmentType as "image" | "audio" } : {}) }));
-          if (active && validMessages.length > 0) setMessages(validMessages);
+          const data = snapshot.data() || {};
+          const storedConversations = Array.isArray(data.conversations) ? data.conversations : [];
+          const loadedConversations: CoachConversation[] = storedConversations.filter((conversation): conversation is Record<string, unknown> => Boolean(conversation && typeof conversation === "object" && typeof (conversation as Record<string, unknown>).id === "string")).map((conversation) => ({ id: String(conversation.id), title: typeof conversation.title === "string" ? conversation.title : coachCopy.title, updatedAt: typeof conversation.updatedAt === "number" ? conversation.updatedAt : Date.now(), messages: normalizeMessages(conversation.messages) })).filter((conversation) => conversation.messages.length > 0);
+          if (loadedConversations.length > 0) {
+            const storedActiveId = typeof data.activeConversationId === "string" && loadedConversations.some((conversation) => conversation.id === data.activeConversationId) ? data.activeConversationId : loadedConversations[0].id;
+            if (active) { setConversations(loadedConversations); setActiveConversationId(storedActiveId); }
+            return;
+          }
+          const oldMessages = normalizeMessages(data.messages);
+          if (active && oldMessages.length > 0) { const migrated: CoachConversation = { id: "main", title: coachCopy.title, messages: oldMessages, updatedAt: Date.now() }; setConversations([migrated]); setActiveConversationId(migrated.id); }
         } catch (loadError) {
           console.error("Could not load coach conversation", loadError);
         }
       })();
     }, 0);
     return () => { active = false; window.clearTimeout(timer); streamRef.current?.getTracks().forEach((track) => track.stop()); window.speechSynthesis?.cancel(); };
-  }, [user.uid]);
+  }, [user.uid, coachCopy.title]);
 
   const readFile = (file: Blob) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onloadend = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error("No se pudo leer el archivo.")); reader.readAsDataURL(file); });
 
@@ -412,7 +427,7 @@ function CoachScreen({ user, plan, foods, language, assistantVoice, coachCopy, c
       const recorder = new MediaRecorder(stream);
       const chunks: Blob[] = [];
       recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
-      recorder.onstop = async () => { const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" }); setAttachment({ type: "audio", dataUrl: await readFile(blob) }); stream.getTracks().forEach((track) => track.stop()); streamRef.current = null; setRecording(false); };
+      recorder.onstop = async () => { const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" }); const dataUrl = await readFile(blob); stream.getTracks().forEach((track) => track.stop()); streamRef.current = null; setRecording(false); void askCoachRef.current?.("", { type: "audio", dataUrl }); };
       recorderRef.current = recorder;
       streamRef.current = stream;
       recorder.start();
@@ -422,7 +437,7 @@ function CoachScreen({ user, plan, foods, language, assistantVoice, coachCopy, c
   };
 
   const speak = (text: string) => {
-    if (!window.speechSynthesis) return;
+    if (!assistantVoiceEnabled || !window.speechSynthesis) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     const voices = window.speechSynthesis.getVoices();
@@ -431,8 +446,8 @@ function CoachScreen({ user, plan, foods, language, assistantVoice, coachCopy, c
     const preferredVoice = assistantVoice === "soft" ? voices.find((voice) => /female|samantha|sara|monica|luciana/i.test(voice.name) && voice.lang.toLowerCase().startsWith(languagePrefix)) : assistantVoice === "deep" ? voices.find((voice) => /male|daniel|jorge|thomas|alex/i.test(voice.name) && voice.lang.toLowerCase().startsWith(languagePrefix)) : undefined;
     utterance.voice = preferredVoice || languageVoice || voices[0] || null;
     utterance.lang = getLocale(language);
-    utterance.rate = assistantVoice === "deep" ? 0.9 : assistantVoice === "soft" ? 0.98 : 0.95;
-    utterance.pitch = assistantVoice === "deep" ? 0.82 : assistantVoice === "soft" ? 1.08 : 1;
+    utterance.rate = assistantRate;
+    utterance.pitch = assistantPitch;
     window.speechSynthesis.speak(utterance);
   };
 
@@ -441,35 +456,43 @@ function CoachScreen({ user, plan, foods, language, assistantVoice, coachCopy, c
     if ((!message && !nextAttachment) || busy) return;
     const userMessage: CoachMessage = { role: "user", content: message, ...(nextAttachment ? { attachmentType: nextAttachment.type } : {}) };
     const withUserMessage = [...messages, userMessage];
+    const nextTitle = activeConversation.title === coachCopy.title ? message.slice(0, 42) || coachCopy.title : activeConversation.title;
+    const conversationsWithUser = conversations.map((conversation) => conversation.id === activeConversation.id ? { ...conversation, title: nextTitle, messages: withUserMessage, updatedAt: Date.now() } : conversation);
     setInput("");
     setAttachment(null);
     setError(null);
-    setMessages(withUserMessage);
-    void persistMessages(withUserMessage);
+    setConversations(conversationsWithUser);
+    void persistConversations(conversationsWithUser, activeConversation.id);
     setBusy(true);
     try {
       const response = await fetch("/api/ai-coach", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, language, attachmentDataUrl: nextAttachment?.dataUrl, plan: { calories: plan.calories, protein: plan.protein, carbs: plan.carbs, fats: plan.fats, goal: plan.goal, activity: plan.activity }, recentMeals: foods.slice(0, 8).map((food) => ({ name: food.name, calories: food.calories, protein: food.protein, carbs: food.carbs, fats: food.fats, date: food.date })) }) });
       const data = await response.json() as { answer?: string; error?: string };
       if (!response.ok || !data.answer) throw new Error(data.error || "No hemos podido obtener una respuesta.");
       const withAssistantMessage = [...withUserMessage, { role: "assistant" as const, content: data.answer || "" }];
-      setMessages(withAssistantMessage);
-      void persistMessages(withAssistantMessage);
+      const conversationsWithAssistant = conversationsWithUser.map((conversation) => conversation.id === activeConversation.id ? { ...conversation, messages: withAssistantMessage, updatedAt: Date.now() } : conversation);
+      setConversations(conversationsWithAssistant);
+      void persistConversations(conversationsWithAssistant, activeConversation.id);
     } catch (coachError) {
       setError(coachError instanceof Error ? coachError.message : "No hemos podido responder ahora.");
     } finally { setBusy(false); }
   };
 
-  const clearChat = () => { setMessages([firstMessage]); setError(null); void persistMessages([firstMessage]); };
+  useEffect(() => { askCoachRef.current = askCoach; });
+
+  const clearChat = () => { const nextConversations = conversations.map((conversation) => conversation.id === activeConversation.id ? { ...conversation, title: coachCopy.title, messages: [firstMessage], updatedAt: Date.now() } : conversation); setConversations(nextConversations); setError(null); void persistConversations(nextConversations, activeConversation.id); };
+  const startNewConversation = () => { const nextConversation: CoachConversation = { id: `conversation-${Date.now()}`, title: conversationCopy.newConversation, messages: [firstMessage], updatedAt: Date.now() }; const nextConversations = [nextConversation, ...conversations].slice(0, 12); setConversations(nextConversations); setActiveConversationId(nextConversation.id); setConversationMenuOpen(false); setError(null); void persistConversations(nextConversations, nextConversation.id); };
+  const selectConversation = (conversationId: string) => { setActiveConversationId(conversationId); setConversationMenuOpen(false); setError(null); };
+  const deleteConversation = (conversationId: string) => { const remaining = conversations.filter((conversation) => conversation.id !== conversationId); if (remaining.length === 0) { const replacement = { ...initialConversation, id: `conversation-${Date.now()}`, updatedAt: Date.now() }; setConversations([replacement]); setActiveConversationId(replacement.id); void persistConversations([replacement], replacement.id); return; } const nextActiveId = activeConversationId === conversationId ? remaining[0].id : activeConversationId; setConversations(remaining); setActiveConversationId(nextActiveId); void persistConversations(remaining, nextActiveId); };
   const attachmentLabel = attachment?.type === "image" ? coachCopy.photoAttached : attachment ? coachCopy.audioAttached : "";
 
   return (
     <section className="screen screen--coach">
-      <div className="screen-heading"><div><span className="kicker">{coachCopy.kicker}</span><h1>{coachCopy.title}</h1></div><span className="coach-target-badge"><Sparkles size={14} /> {plan.calories} kcal</span></div>
+      <div className="screen-heading"><div><span className="kicker">{coachCopy.kicker}</span><h1>{coachCopy.title}</h1></div><div className="coach-heading-actions"><div className="coach-conversations-menu"><button type="button" className="coach-conversations-trigger" onClick={() => setConversationMenuOpen((current) => !current)} aria-expanded={conversationMenuOpen}><MessageCircle size={15} /> {conversationCopy.conversations}<ChevronRight size={14} className={conversationMenuOpen ? "coach-conversations-chevron coach-conversations-chevron--open" : "coach-conversations-chevron"} /></button>{conversationMenuOpen && <div className="coach-conversations-popover"><button type="button" className="coach-new-conversation" onClick={startNewConversation}><Plus size={15} /> {conversationCopy.newConversation}</button><div className="coach-conversation-list">{conversations.map((conversation) => <div key={conversation.id} className={`coach-conversation-row ${conversation.id === activeConversation.id ? "coach-conversation-row--active" : ""}`}><button type="button" onClick={() => selectConversation(conversation.id)}><strong>{conversation.title}</strong><small>{conversation.id === activeConversation.id ? conversationCopy.current : `${conversation.messages.length} messages`}</small></button><button type="button" className="coach-conversation-delete" onClick={() => deleteConversation(conversation.id)} aria-label={conversationCopy.deleteConversation}>×</button></div>)}</div></div>}</div><span className="coach-target-badge"><Sparkles size={14} /> {plan.calories} kcal</span></div></div>
       <div className="coach-layout">
         <article className="coach-card">
           <div className="coach-chat-head"><div className="coach-avatar"><Sparkles size={20} /></div><div><strong>{coachCopy.label}</strong><span>{coachCopy.subtitle}</span></div><button type="button" className="text-button" onClick={clearChat}>{coachCopy.clear}</button></div>
           <div className="coach-messages" aria-live="polite">
-            {messages.map((message, index) => <div key={`${message.role}-${index}`} className={`coach-message coach-message--${message.role}`}><span>{message.attachmentType && <small className="coach-attachment-label">{message.attachmentType === "image" ? coachCopy.photoAttached : coachCopy.audioAttached}</small>}{message.content}</span>{message.role === "assistant" && <button type="button" className="coach-speak" onClick={() => speak(message.content)} aria-label={coachCopy.listen}><Volume2 size={14} /></button>}</div>)}
+            {messages.map((message, index) => <div key={`${message.role}-${index}`} className={`coach-message coach-message--${message.role}`}><span>{message.attachmentType && <small className="coach-attachment-label">{message.attachmentType === "image" ? coachCopy.photoAttached : coachCopy.audioAttached}</small>}{message.content}</span>{message.role === "assistant" && <button type="button" className="coach-speak" onClick={() => speak(message.content)} disabled={!assistantVoiceEnabled} aria-label={coachCopy.listen}><Volume2 size={14} /></button>}</div>)}
             {busy && <div className="coach-message coach-message--assistant coach-message--thinking"><span><i /><i /><i />{coachCopy.thinking}</span></div>}
           </div>
           {attachment && <div className="coach-attachment-preview"><span>{attachmentLabel}</span><button type="button" onClick={() => setAttachment(null)}>×</button></div>}
@@ -483,7 +506,7 @@ function CoachScreen({ user, plan, foods, language, assistantVoice, coachCopy, c
   );
 }
 
-function SettingsScreen({ user, plan, preferences, onSavePreferences, onSaveInterview, onSignOut, onClearLocalData, copy, voiceCopy }: { user: User; plan: UserPlan; preferences: AppPreferences; onSavePreferences: (nextPreferences: AppPreferences) => Promise<void>; onSaveInterview: (inputs: PlanInputs) => Promise<UserPlan>; onSignOut: () => void; onClearLocalData: () => void; copy: AppCopy; voiceCopy: ReturnType<typeof getVoiceCopy> }) {
+function SettingsScreen({ user, plan, preferences, onSavePreferences, onSaveInterview, onSignOut, onClearLocalData, copy, voiceCopy, voiceSettingsCopy }: { user: User; plan: UserPlan; preferences: AppPreferences; onSavePreferences: (nextPreferences: AppPreferences) => Promise<void>; onSaveInterview: (inputs: PlanInputs) => Promise<UserPlan>; onSignOut: () => void; onClearLocalData: () => void; copy: AppCopy; voiceCopy: ReturnType<typeof getVoiceCopy>; voiceSettingsCopy: ReturnType<typeof getVoiceSettingsCopy> }) {
   const [draft, setDraft] = useState<PlanInputs>({ name: plan.name, age: plan.age, sex: plan.sex, heightCm: plan.heightCm, weightKg: plan.weightKg, activity: plan.activity, goal: plan.goal });
   const [units, setUnits] = useState<"metric" | "imperial">(() => typeof window !== "undefined" && window.localStorage.getItem("calculator-units") === "imperial" ? "imperial" : "metric");
   const [saving, setSaving] = useState(false);
@@ -556,7 +579,7 @@ function SettingsScreen({ user, plan, preferences, onSavePreferences, onSaveInte
               <div className="preference-options preference-options--themes">{themeOptions.map((option) => <button key={option.code} type="button" className={`preference-option preference-option--theme ${preferences.theme === option.code ? "preference-option--active" : ""}`} onClick={() => { void changePreferences({ theme: option.code }); }} disabled={preferenceSaving}><span className="theme-swatch" style={{ backgroundColor: option.swatch }} /><span><strong>{option.label}</strong></span></button>)}</div>
               <div className="preference-label">{copy.accentColor}</div>
               <div className="preference-accent-options">{accentOptions.map((option) => <button key={option.code} type="button" className={`accent-option ${preferences.accent === option.code ? "accent-option--active" : ""}`} onClick={() => { void changePreferences({ accent: option.code }); }} disabled={preferenceSaving} aria-label={option.label}><span className="accent-dot" style={{ backgroundColor: option.color }} /><span>{option.label}</span></button>)}</div>
-              <label className="preference-select-label preference-voice-select"><span>{voiceCopy.label}</span><select value={preferences.assistantVoice} disabled={preferenceSaving} onChange={(event) => { void changePreferences({ assistantVoice: event.target.value as AppPreferences["assistantVoice"] }); }}><option value="system">{voiceCopy.system}</option><option value="soft">{voiceCopy.soft}</option><option value="deep">{voiceCopy.deep}</option></select><small>{voiceCopy.help}</small></label>
+              <div className="preference-voice-settings"><div className="preference-voice-row"><span><strong>{voiceSettingsCopy.enabled}</strong><small>{preferences.assistantVoiceEnabled ? voiceSettingsCopy.on : voiceSettingsCopy.off}</small></span><button type="button" className={`settings-toggle ${preferences.assistantVoiceEnabled ? "settings-toggle--on" : ""}`} onClick={() => { void changePreferences({ assistantVoiceEnabled: !preferences.assistantVoiceEnabled }); }} disabled={preferenceSaving} aria-pressed={preferences.assistantVoiceEnabled}><i /></button></div><label className="preference-select-label preference-voice-select"><span>{voiceCopy.label}</span><select value={preferences.assistantVoice} disabled={preferenceSaving} onChange={(event) => { void changePreferences({ assistantVoice: event.target.value as AppPreferences["assistantVoice"] }); }}><option value="system">{voiceCopy.system}</option><option value="soft">{voiceCopy.soft}</option><option value="deep">{voiceCopy.deep}</option></select><small>{voiceCopy.help}</small></label><label className="preference-range-label"><span>{voiceSettingsCopy.speed}<strong>{preferences.assistantRate.toFixed(2)}×</strong></span><input type="range" min="0.7" max="1.35" step="0.05" value={preferences.assistantRate} disabled={preferenceSaving || !preferences.assistantVoiceEnabled} onChange={(event) => { void changePreferences({ assistantRate: Number(event.target.value) }); }} /></label><label className="preference-range-label"><span>{voiceSettingsCopy.pitch}<strong>{preferences.assistantPitch.toFixed(2)}</strong></span><input type="range" min="0.7" max="1.3" step="0.05" value={preferences.assistantPitch} disabled={preferenceSaving || !preferences.assistantVoiceEnabled} onChange={(event) => { void changePreferences({ assistantPitch: Number(event.target.value) }); }} /></label></div>
             </div>}
           </article>
           <article className="settings-card"><div className="settings-card-heading"><div><span className="kicker">{copy.display}</span><h2>{copy.units}</h2></div></div><div className="settings-unit-toggle"><button type="button" className={units === "metric" ? "settings-unit--active" : ""} onClick={() => changeUnits("metric")}>{copy.metric}<span>cm · kg</span></button><button type="button" className={units === "imperial" ? "settings-unit--active" : ""} onClick={() => changeUnits("imperial")}>{copy.imperial}<span>in · lb</span></button></div><p className="settings-help">{copy.measurementsHelp}</p></article>
@@ -757,6 +780,7 @@ type CalCulatorAppProps = {
 export default function CalCulatorApp({ user, plan, preferences, onPreferencesSave, onPlanSave, onInterviewSave, onSignOut }: CalCulatorAppProps) {
   const copy = getCopy(preferences.language);
   const coachCopy = getCoachCopy(preferences.language);
+  const conversationCopy = getConversationCopy(preferences.language);
   const locale = getLocale(preferences.language);
   const [screen, setScreen] = useState<Screen>("today");
   const [foods, setFoods] = useState<FoodEntry[]>([]);
@@ -925,8 +949,8 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
         {screen === "plan" && <PlanScreen goals={goals} onSave={saveGoals} />}
         {screen === "progress" && <ProgressScreen foods={foods} goals={goals} />}
-        {screen === "coach" && <CoachScreen user={user} plan={plan} foods={foods} language={preferences.language} assistantVoice={preferences.assistantVoice} coachCopy={coachCopy} copy={copy} />}
-        {screen === "settings" && <SettingsScreen user={user} plan={plan} preferences={preferences} onSavePreferences={onPreferencesSave} onSaveInterview={saveInterview} onSignOut={onSignOut} onClearLocalData={clearLocalData} copy={copy} voiceCopy={getVoiceCopy(preferences.language)} />}
+        {screen === "coach" && <CoachScreen user={user} plan={plan} foods={foods} language={preferences.language} assistantVoice={preferences.assistantVoice} assistantVoiceEnabled={preferences.assistantVoiceEnabled} assistantRate={preferences.assistantRate} assistantPitch={preferences.assistantPitch} coachCopy={coachCopy} conversationCopy={conversationCopy} copy={copy} />}
+        {screen === "settings" && <SettingsScreen user={user} plan={plan} preferences={preferences} onSavePreferences={onPreferencesSave} onSaveInterview={saveInterview} onSignOut={onSignOut} onClearLocalData={clearLocalData} copy={copy} voiceCopy={getVoiceCopy(preferences.language)} voiceSettingsCopy={getVoiceSettingsCopy(preferences.language)} />}
         <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} copy={copy} />
       </div>
     </main>
