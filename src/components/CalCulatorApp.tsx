@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type ChangeEvent, type CSSProperties } from "react";
+import { useEffect, useState, type ChangeEvent, type CSSProperties } from "react";
+import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
 import {
   ArrowLeft,
   Barcode,
@@ -31,7 +32,8 @@ import {
   Wheat,
 } from "lucide-react";
 
-type Screen = "today" | "scan" | "result";
+type Screen = "today" | "scan" | "result" | "manual" | "plan" | "progress";
+type ScanMode = "food" | "label";
 
 type FoodEntry = {
   name: string;
@@ -42,6 +44,9 @@ type FoodEntry = {
   carbs: number;
   fats: number;
 };
+
+type ManualFood = { name: string; calories: number; protein: number; carbs: number; fats: number; amount: string };
+type DailyGoals = { calories: number; protein: number; carbs: number; fats: number };
 
 const dates = [
   { day: "Mon", number: 13 },
@@ -91,10 +96,10 @@ function IconBadge({ children, color = "coral" }: { children: React.ReactNode; c
 function Sidebar({ screen, onNavigate }: { screen: Screen; onNavigate: (next: Screen) => void }) {
   const items = [
     { label: "Today", icon: House, screen: "today" as const },
-    { label: "Plan", icon: CalendarIcon, screen: null },
-    { label: "Meals", icon: Utensils, screen: null },
+    { label: "Plan", icon: CalendarIcon, screen: "plan" as const },
+    { label: "Meals", icon: Utensils, screen: "manual" as const },
     { label: "Scan food", icon: Camera, screen: "scan" as const },
-    { label: "Progress", icon: ChartNoAxesCombined, screen: null },
+    { label: "Progress", icon: ChartNoAxesCombined, screen: "progress" as const },
     { label: "Settings", icon: Settings, screen: null },
   ];
 
@@ -162,9 +167,9 @@ function MobileNav({ screen, onNavigate, onScan }: { screen: Screen; onNavigate:
   return (
     <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
       <button type="button" className={screen === "today" ? "mobile-nav-item mobile-nav-item--active" : "mobile-nav-item"} onClick={() => onNavigate("today")}><House size={17} /><span>Home</span></button>
-      <button type="button" className="mobile-nav-item"><CalendarIcon size={17} /><span>Plan</span></button>
+      <button type="button" className={`mobile-nav-item ${screen === "plan" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("plan")}><CalendarIcon size={17} /><span>Plan</span></button>
       <button type="button" className="mobile-scan-button" onClick={onScan} aria-label="Scan food"><Camera size={18} /></button>
-      <button type="button" className="mobile-nav-item"><ChartNoAxesCombined size={17} /><span>Analysis</span></button>
+      <button type="button" className={`mobile-nav-item ${screen === "progress" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("progress")}><ChartNoAxesCombined size={17} /><span>Analysis</span></button>
       <button type="button" className="mobile-nav-item"><Settings size={17} /><span>Settings</span></button>
     </nav>
   );
@@ -235,7 +240,7 @@ function FoodRow({ food, onSelect }: { food: FoodEntry; onSelect: () => void }) 
   );
 }
 
-function TodayScreen({ foods, onScan, onSelectFood }: { foods: FoodEntry[]; onScan: () => void; onSelectFood: () => void }) {
+function TodayScreen({ foods, onScan, onManual, onSelectFood }: { foods: FoodEntry[]; onScan: () => void; onManual: () => void; onSelectFood: () => void }) {
   return (
     <section className="screen screen--today">
       <div className="screen-heading">
@@ -243,7 +248,7 @@ function TodayScreen({ foods, onScan, onSelectFood }: { foods: FoodEntry[]; onSc
           <span className="kicker">Saturday, March 22</span>
           <h1>Today</h1>
         </div>
-        <button type="button" className="primary-button primary-button--compact" onClick={onScan}><Camera size={17} /> Scan food</button>
+        <div className="screen-heading-actions"><button type="button" className="secondary-button secondary-button--compact" onClick={onManual}><Plus size={16} /> Add food</button><button type="button" className="primary-button primary-button--compact" onClick={onScan}><Camera size={17} /> Scan food</button></div>
       </div>
       <DateStrip />
       <div className="summary-grid">
@@ -268,7 +273,44 @@ function TodayScreen({ foods, onScan, onSelectFood }: { foods: FoodEntry[]; onSc
   );
 }
 
-function ScanScreen({ preview, onScan, onBack, onUpload, analyzing }: { preview: string; onScan: () => void; onBack: () => void; onUpload: (event: ChangeEvent<HTMLInputElement>) => void; analyzing: boolean }) {
+function ManualScreen({ recipes, onBack, onCreate, onSaveRecipe }: { recipes: ManualFood[]; onBack: () => void; onCreate: (food: ManualFood) => void; onSaveRecipe: (food: ManualFood) => void }) {
+  const [food, setFood] = useState<ManualFood>({ name: "", amount: "1 serving", calories: 0, protein: 0, carbs: 0, fats: 0 });
+  const [saveRecipe, setSaveRecipe] = useState(false);
+  const update = (key: keyof ManualFood, value: string) => setFood((current) => ({ ...current, [key]: key === "name" || key === "amount" ? value : Math.max(0, Number(value) || 0) }));
+  const submit = (event: React.FormEvent) => { event.preventDefault(); if (!food.name.trim()) return; if (saveRecipe) onSaveRecipe(food); onCreate(food); };
+  return (
+    <section className="screen screen--manual">
+      <div className="screen-heading"><div><span className="kicker">Library &amp; recipes</span><h1>Add food</h1></div><button type="button" className="round-icon" onClick={onBack} aria-label="Go back"><ArrowLeft size={19} /></button></div>
+      <div className="manual-layout">
+        <form className="manual-card" onSubmit={submit}>
+          <span className="kicker">Manual entry</span><h2>What did you eat?</h2>
+          <label>Food or recipe<input value={food.name} onChange={(event) => update("name", event.target.value)} placeholder="e.g. Chicken rice bowl" required /></label>
+          <label>Portion<input value={food.amount} onChange={(event) => update("amount", event.target.value)} placeholder="e.g. 1 bowl" /></label>
+          <div className="manual-nutrients"><label>Calories<input type="number" min="0" value={food.calories || ""} onChange={(event) => update("calories", event.target.value)} /></label><label>Protein (g)<input type="number" min="0" value={food.protein || ""} onChange={(event) => update("protein", event.target.value)} /></label><label>Carbs (g)<input type="number" min="0" value={food.carbs || ""} onChange={(event) => update("carbs", event.target.value)} /></label><label>Fats (g)<input type="number" min="0" value={food.fats || ""} onChange={(event) => update("fats", event.target.value)} /></label></div>
+          <label className="recipe-check"><input type="checkbox" checked={saveRecipe} onChange={(event) => setSaveRecipe(event.target.checked)} /> Save this as a recipe</label>
+          <button type="submit" className="dark-button"><Check size={17} /> Review nutrition</button>
+        </form>
+        <aside className="manual-card recipe-list"><span className="kicker">Saved recipes</span><h2>Quick add</h2>{recipes.length === 0 ? <p>No saved recipes yet. Save one from the form and it will appear here.</p> : recipes.map((recipe) => <button type="button" key={recipe.name} onClick={() => onCreate(recipe)}><span>{recipe.name}</span><small>{recipe.calories} kcal · {recipe.amount}</small></button>)}</aside>
+      </div>
+    </section>
+  );
+}
+
+function PlanScreen({ goals, onSave }: { goals: DailyGoals; onSave: (goals: DailyGoals) => void }) {
+  const [draft, setDraft] = useState(goals);
+  const update = (key: keyof DailyGoals, value: string) => setDraft((current) => ({ ...current, [key]: Math.max(0, Number(value) || 0) }));
+  return <section className="screen screen--plan"><div className="screen-heading"><div><span className="kicker">Your personalized plan</span><h1>Daily goals</h1></div><span className="plan-status"><Check size={15} /> Active</span></div><div className="plan-hero"><div className="icon-badge"><Sparkles size={22} /></div><div><h2>Small steps, clear targets.</h2><p>Adjust your plan as your routine changes. CalCulator compares every meal against these goals.</p></div></div><form className="goal-card" onSubmit={(event) => { event.preventDefault(); onSave(draft); }}><label>Calories<input type="number" min="0" value={draft.calories} onChange={(event) => update("calories", event.target.value)} /></label><label>Protein (g)<input type="number" min="0" value={draft.protein} onChange={(event) => update("protein", event.target.value)} /></label><label>Carbs (g)<input type="number" min="0" value={draft.carbs} onChange={(event) => update("carbs", event.target.value)} /></label><label>Fats (g)<input type="number" min="0" value={draft.fats} onChange={(event) => update("fats", event.target.value)} /></label><button type="submit" className="dark-button">Save goals</button></form></section>;
+}
+
+function ProgressScreen({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoals }) {
+  const consumed = foods.reduce((total, food) => ({ calories: total.calories + food.calories, protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { calories: 0, protein: 0, carbs: 0, fats: 0 });
+  const stats = [{ label: "Calories", value: consumed.calories, target: goals.calories, color: "coral" }, { label: "Protein", value: consumed.protein, target: goals.protein, color: "pink" }, { label: "Carbs", value: consumed.carbs, target: goals.carbs, color: "orange" }, { label: "Fats", value: consumed.fats, target: goals.fats, color: "blue" }];
+  return <section className="screen screen--progress"><div className="screen-heading"><div><span className="kicker">Last 7 days</span><h1>Progress</h1></div><span className="progress-period">Today</span></div><div className="progress-grid">{stats.map((stat) => <article className={`progress-card progress-card--${stat.color}`} key={stat.label}><span>{stat.label}</span><strong>{stat.value}<small> / {stat.target}{stat.label === "Calories" ? " kcal" : " g"}</small></strong><div className="progress-bar"><i style={{ width: `${Math.min(100, (stat.value / Math.max(1, stat.target)) * 100)}%` }} /></div></article>)}</div><section className="recent-section progress-history"><div className="section-heading"><div><span className="kicker">Your activity</span><h2>Logged meals</h2></div></div>{foods.map((food) => <div className="history-row" key={`${food.name}-${food.time}`}><span>{food.name}</span><strong>{food.calories} kcal</strong><small>{food.time}</small></div>)}</section></section>;
+}
+
+function ScanScreen({ preview, onScan, onBarcode, onBack, onUpload, analyzing, error }: { preview: string; onScan: (mode?: ScanMode) => void; onBarcode: (barcode: string) => void; onBack: () => void; onUpload: (event: ChangeEvent<HTMLInputElement>) => void; analyzing: boolean; error: string | null }) {
+  const [mode, setMode] = useState<"food" | "barcode" | "label">("food");
+  const [barcode, setBarcode] = useState("");
   const imageStyle = { "--scan-image": `url(${preview})` } as CSSProperties;
   return (
     <section className="screen screen--scan">
@@ -283,15 +325,17 @@ function ScanScreen({ preview, onScan, onBack, onUpload, analyzing }: { preview:
             <span>Center your entire meal</span>
           </div>
           <button type="button" className="stage-back" onClick={onBack} aria-label="Go back"><ArrowLeft size={20} /></button>
-          <div className="scanner-top-label"><ScanLine size={16} /> Live preview</div>
+          <div className="scanner-top-label"><ScanLine size={16} /> {mode === "barcode" ? "Barcode scanner" : mode === "label" ? "Nutrition label" : "Live preview"}</div>
           <button type="button" className="flash-button" aria-label="Toggle flash"><span>ϟ</span></button>
+          {mode === "barcode" && <form className="barcode-panel" onSubmit={(event) => { event.preventDefault(); onBarcode(barcode); }}><strong>Scan a product</strong><span>Introduce el código de barras para consultar sus valores.</span><input value={barcode} onChange={(event) => setBarcode(event.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="Ej. 3017624010701" aria-label="Barcode" /><button type="submit" className="dark-button">Consultar producto</button></form>}
           {analyzing && <div className="scanner-processing"><div className="processing-spinner" /><strong>Analyzing your meal</strong><span>Identifying ingredients and portions</span></div>}
+          {error && !analyzing && <div className="scanner-error"><Info size={16} /><span>{error}</span></div>}
           <div className="scanner-controls">
             <div className="control-modes">
-              <label className="control-mode control-mode--active"><Camera size={18} /><span>Scan food</span><input type="file" accept="image/*" capture="environment" onChange={onUpload} /></label>
-              <button type="button" className="control-mode"><Barcode size={18} /><span>Barcode</span></button>
-              <button type="button" className="shutter" onClick={onScan} aria-label="Take a photo"><span /></button>
-              <label className="control-mode"><Tags size={18} /><span>Food label</span><input type="file" accept="image/*" onChange={onUpload} /></label>
+              <label className={`control-mode ${mode === "food" ? "control-mode--active" : ""}`} onClick={() => setMode("food")}><Camera size={18} /><span>Scan food</span><input type="file" accept="image/*" capture="environment" onChange={onUpload} /></label>
+              <button type="button" className={`control-mode ${mode === "barcode" ? "control-mode--active" : ""}`} onClick={() => setMode("barcode")}><Barcode size={18} /><span>Barcode</span></button>
+              <button type="button" className="shutter" onClick={() => onScan(mode === "label" ? "label" : "food")} aria-label="Take a photo"><span /></button>
+              <label className={`control-mode ${mode === "label" ? "control-mode--active" : ""}`} onClick={() => setMode("label")}><Tags size={18} /><span>Food label</span><input type="file" accept="image/*" onChange={onUpload} /></label>
               <label className="control-mode"><BookOpen size={18} /><span>Library</span><input type="file" accept="image/*" onChange={onUpload} /></label>
             </div>
           </div>
@@ -329,11 +373,19 @@ function QuantityControl({ servings, onChange }: { servings: number; onChange: (
   );
 }
 
-function ResultMetric({ icon: Icon, label, value, unit, color }: { icon: typeof Flame; label: string; value: string; unit: string; color: string }) {
-  return <article className={`result-metric result-metric--${color}`}><Icon size={19} strokeWidth={1.8} /><span>{label}</span><strong>{value}<small>{unit}</small></strong><button type="button" aria-label={`Edit ${label}`}><Pencil size={13} /></button></article>;
+function ResultMetric({ icon: Icon, label, value, unit, color, onEdit }: { icon: typeof Flame; label: string; value: string; unit: string; color: string; onEdit: () => void }) {
+  return <article className={`result-metric result-metric--${color}`}><Icon size={19} strokeWidth={1.8} /><span>{label}</span><strong>{value}<small>{unit}</small></strong><button type="button" onClick={onEdit} aria-label={`Edit ${label}`}><Pencil size={13} /></button></article>;
 }
 
-function ResultScreen({ servings, onServingsChange, onDone, onFix }: { servings: number; onServingsChange: (next: number) => void; onDone: () => void; onFix: () => void }) {
+function ResultScreen({ analysis, preview, servings, onServingsChange, onDone, onFix, onEditTotal }: { analysis: FoodAnalysis; preview: string; servings: number; onServingsChange: (next: number) => void; onDone: () => void; onFix: () => void; onEditTotal: (key: "calories" | "proteinGrams" | "carbsGrams" | "fatGrams", value: number) => void }) {
+  const scaled = scaleAnalysis(analysis, servings);
+  const askForEdit = (key: "calories" | "proteinGrams" | "carbsGrams" | "fatGrams", label: string, current: number) => {
+    const value = window.prompt(`Ajusta ${label.toLowerCase()}`, String(current));
+    if (value === null) return;
+    const next = Number(value.replace(",", "."));
+    if (Number.isFinite(next) && next >= 0) onEditTotal(key, Math.round(next / Math.max(1, servings)));
+  };
+  const calloutClasses = ["callout--blueberries", "callout--syrup", "callout--pancakes"];
   return (
     <section className="screen screen--result">
       <div className="screen-heading screen-heading--result">
@@ -342,23 +394,21 @@ function ResultScreen({ servings, onServingsChange, onDone, onFix }: { servings:
       </div>
       <div className="result-layout">
         <div className="result-photo">
-          <div className="result-photo-image" />
+          <div className="result-photo-image" style={{ backgroundImage: `url("${preview}")` }} />
           <button type="button" className="stage-back" onClick={onFix} aria-label="Edit scan"><ArrowLeft size={20} /></button>
           <span className="result-photo-label"><Check size={15} /> Meal detected</span>
-          <IngredientCallout className="callout--blueberries" name="Blueberries" amount="8" />
-          <IngredientCallout className="callout--syrup" name="Syrup" amount="12" />
-          <IngredientCallout className="callout--pancakes" name="Pancakes" amount="595" />
+          {analysis.items.slice(0, 3).map((item, index) => <IngredientCallout key={`${item.name}-${index}`} className={calloutClasses[index]} name={item.name} amount={item.amount} />)}
         </div>
         <div className="result-panel">
-          <div className="result-meta"><span className="meal-type"><Utensils size={16} /> Breakfast</span><QuantityControl servings={servings} onChange={onServingsChange} /></div>
-          <h2>Pancakes with<br />blueberries &amp; syrup</h2>
+          <div className="result-meta"><span className="meal-type"><Utensils size={16} /> {analysis.category}</span><QuantityControl servings={servings} onChange={onServingsChange} /></div>
+          <h2>{analysis.mealName}</h2>
           <div className="result-metrics">
-            <ResultMetric icon={Flame} label="Calories" value={servings === 1 ? "615" : `${615 * servings}`} unit="kcal" color="coral" />
-            <ResultMetric icon={Wheat} label="Carbs" value={servings === 1 ? "93" : `${93 * servings}`} unit="g" color="orange" />
-            <ResultMetric icon={Utensils} label="Protein" value={servings === 1 ? "11" : `${11 * servings}`} unit="g" color="pink" />
-            <ResultMetric icon={HeartPulse} label="Fats" value={servings === 1 ? "21" : `${21 * servings}`} unit="g" color="blue" />
+            <ResultMetric icon={Flame} label="Calories" value={String(scaled.total.calories)} unit="kcal" color="coral" onEdit={() => askForEdit("calories", "calorías", scaled.total.calories)} />
+            <ResultMetric icon={Wheat} label="Carbs" value={String(scaled.total.carbsGrams)} unit="g" color="orange" onEdit={() => askForEdit("carbsGrams", "carbohidratos", scaled.total.carbsGrams)} />
+            <ResultMetric icon={Utensils} label="Protein" value={String(scaled.total.proteinGrams)} unit="g" color="pink" onEdit={() => askForEdit("proteinGrams", "proteínas", scaled.total.proteinGrams)} />
+            <ResultMetric icon={HeartPulse} label="Fats" value={String(scaled.total.fatGrams)} unit="g" color="blue" onEdit={() => askForEdit("fatGrams", "grasas", scaled.total.fatGrams)} />
           </div>
-          <div className="health-card"><div><HeartPulse size={20} /><span>Health score</span></div><strong>7/10</strong><div className="health-bar"><span /></div></div>
+          <div className="health-card"><div><HeartPulse size={20} /><span>Health score</span></div><strong>{analysis.healthScore}/10</strong><div className="health-bar"><span style={{ width: `${analysis.healthScore * 10}%` }} /></div></div>
           <div className="result-actions"><button type="button" className="secondary-button" onClick={onFix}><Sparkles size={17} /> Fix Results</button><button type="button" className="dark-button" onClick={onDone}>Done</button></div>
         </div>
       </div>
@@ -366,36 +416,131 @@ function ResultScreen({ servings, onServingsChange, onDone, onFix }: { servings:
   );
 }
 
+async function imageToDataUrl(source: string) {
+  const response = await fetch(source);
+  if (!response.ok) throw new Error("No se pudo leer la imagen");
+  const blob = await response.blob();
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("No se pudo preparar la imagen"));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export default function CalCulatorApp() {
   const [screen, setScreen] = useState<Screen>("today");
-  const [foods, setFoods] = useState(initialFoods);
+  const [foods, setFoods] = useState<FoodEntry[]>(initialFoods);
   const [scanPreview, setScanPreview] = useState("/food/pancakes.png");
   const [servings, setServings] = useState(1);
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  const [analysis, setAnalysis] = useState<FoodAnalysis>(demoAnalysis);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [diaryLoaded, setDiaryLoaded] = useState(false);
+  const [recipes, setRecipes] = useState<ManualFood[]>([]);
+  const [recipesLoaded, setRecipesLoaded] = useState(false);
+  const [goals, setGoals] = useState<DailyGoals>({ calories: 2500, protein: 100, carbs: 200, fats: 100 });
+  const [goalsLoaded, setGoalsLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("calculator-food-log");
+      if (saved) setFoods(JSON.parse(saved) as FoodEntry[]);
+      const savedRecipes = window.localStorage.getItem("calculator-recipes");
+      if (savedRecipes) setRecipes(JSON.parse(savedRecipes) as ManualFood[]);
+      const savedGoals = window.localStorage.getItem("calculator-daily-goals");
+      if (savedGoals) setGoals(JSON.parse(savedGoals) as DailyGoals);
+    } catch {
+      // Keep the visual starter diary if local storage is unavailable.
+    } finally {
+      setDiaryLoaded(true);
+      setRecipesLoaded(true);
+      setGoalsLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (diaryLoaded) window.localStorage.setItem("calculator-food-log", JSON.stringify(foods));
+  }, [foods, diaryLoaded]);
+
+  useEffect(() => {
+    if (recipesLoaded) window.localStorage.setItem("calculator-recipes", JSON.stringify(recipes));
+  }, [recipes, recipesLoaded]);
+
+  useEffect(() => {
+    if (goalsLoaded) window.localStorage.setItem("calculator-daily-goals", JSON.stringify(goals));
+  }, [goals, goalsLoaded]);
 
   const handleUpload = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     setScanPreview(URL.createObjectURL(file));
+    setScanError(null);
   };
 
-  const showResult = () => {
+  const showResult = async (mode: ScanMode = "food") => {
+    if (analyzing) return;
     setServings(1);
+    setScanError(null);
     setAnalyzing(true);
-    window.setTimeout(() => {
-      setAnalyzing(false);
+    try {
+      const imageDataUrl = await imageToDataUrl(scanPreview);
+      const response = await fetch("/api/analyze-food", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageDataUrl, mode }),
+      });
+      const data = await response.json() as FoodAnalysis & { error?: string };
+      if (!response.ok) throw new Error(data.error || "No se pudo analizar la imagen.");
+      setAnalysis(data);
       setScreen("result");
-    }, 700);
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : "No se pudo analizar la imagen.");
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const lookupBarcode = async (barcode: string) => {
+    setScanError(null);
+    setAnalyzing(true);
+    try {
+      const response = await fetch("/api/barcode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ barcode }) });
+      const data = await response.json() as FoodAnalysis & { error?: string };
+      if (!response.ok) throw new Error(data.error || "No se pudo consultar el producto.");
+      setAnalysis(data);
+      setServings(1);
+      setScreen("result");
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : "No se pudo consultar el producto.");
+    } finally {
+      setAnalyzing(false);
+    }
   };
 
   const saveMeal = () => {
+    const saved = scaleAnalysis(analysis, servings);
     setFoods((current) => [
-      { name: "Pancakes with blueberries & syrup", image: "/food/pancakes.png", time: "9:19am", calories: 615 * servings, protein: 11 * servings, carbs: 93 * servings, fats: 21 * servings },
-      ...current.filter((food) => food.name !== "Pancakes with blueberries & syrup"),
+      { name: saved.mealName, image: scanPreview, time: new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }), calories: saved.total.calories, protein: saved.total.proteinGrams, carbs: saved.total.carbsGrams, fats: saved.total.fatGrams },
+      ...current.filter((food) => food.name !== saved.mealName),
     ]);
     setScreen("today");
   };
+
+  const editTotal = (key: "calories" | "proteinGrams" | "carbsGrams" | "fatGrams", value: number) => {
+    setAnalysis((current) => ({ ...current, total: { ...current.total, [key]: value } }));
+  };
+
+  const createManualFood = (food: ManualFood) => {
+    setAnalysis({ mealName: food.name, category: "Manual entry", confidence: 1, total: { calories: food.calories, proteinGrams: food.protein, carbsGrams: food.carbs, fatGrams: food.fats }, items: [{ name: food.name, amount: food.amount, grams: 0, calories: food.calories, proteinGrams: food.protein, carbsGrams: food.carbs, fatGrams: food.fats, confidence: 1 }], healthScore: 0, notes: ["Valores introducidos manualmente."], assumptions: [] });
+    setScanPreview("/food/pancakes.png");
+    setServings(1);
+    setScreen("result");
+  };
+
+  const saveRecipe = (food: ManualFood) => setRecipes((current) => [food, ...current.filter((recipe) => recipe.name !== food.name)]);
+  const saveGoals = (next: DailyGoals) => setGoals(next);
 
   const navigate = (next: Screen) => {
     setMobileSidebar(false);
@@ -407,10 +552,13 @@ export default function CalCulatorApp() {
       <div className={`mobile-sidebar-backdrop ${mobileSidebar ? "mobile-sidebar-backdrop--visible" : ""}`} onClick={() => setMobileSidebar(false)} />
       <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} /></div>
       <div className="app-content">
-        <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? "Today" : screen === "scan" ? "Scan food" : "Nutrition result"} />
-        {screen === "today" && <TodayScreen foods={foods} onScan={() => navigate("scan")} onSelectFood={() => navigate("result")} />}
-        {screen === "scan" && <ScanScreen preview={scanPreview} onScan={showResult} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} />}
-        {screen === "result" && <ResultScreen servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} />}
+        <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? "Today" : screen === "scan" ? "Scan food" : screen === "result" ? "Nutrition result" : screen === "manual" ? "Add food" : screen === "plan" ? "Daily goals" : "Progress"} />
+        {screen === "today" && <TodayScreen foods={foods} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} />}
+        {screen === "scan" && <ScanScreen preview={scanPreview} onScan={showResult} onBarcode={lookupBarcode} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} error={scanError} />}
+        {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} />}
+        {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
+        {screen === "plan" && <PlanScreen goals={goals} onSave={saveGoals} />}
+        {screen === "progress" && <ProgressScreen foods={foods} goals={goals} />}
         <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} />
       </div>
     </main>
