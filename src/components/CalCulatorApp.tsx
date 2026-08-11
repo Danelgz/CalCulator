@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
 import type { User } from "firebase/auth";
 import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
-import type { DailyGoals, UserPlan } from "@/lib/plan";
+import type { ActivityLevel, DailyGoals, GoalType, PlanInputs, Sex, UserPlan } from "@/lib/plan";
 import {
   ArrowLeft,
   Barcode,
@@ -35,7 +35,7 @@ import {
   Wheat,
 } from "lucide-react";
 
-type Screen = "today" | "scan" | "result" | "manual" | "plan" | "progress";
+type Screen = "today" | "scan" | "result" | "manual" | "plan" | "progress" | "settings";
 type ScanMode = "food" | "label";
 
 type FoodEntry = {
@@ -89,14 +89,14 @@ function IconBadge({ children, color = "coral" }: { children: React.ReactNode; c
   return <span className={`icon-badge icon-badge--${color}`}>{children}</span>;
 }
 
-function Sidebar({ screen, onNavigate, user, onSignOut }: { screen: Screen; onNavigate: (next: Screen) => void; user: User; onSignOut: () => void }) {
+function Sidebar({ screen, onNavigate, user, plan, onSignOut }: { screen: Screen; onNavigate: (next: Screen) => void; user: User; plan: UserPlan; onSignOut: () => void }) {
   const items = [
     { label: "Today", icon: House, screen: "today" as const },
     { label: "Plan", icon: CalendarIcon, screen: "plan" as const },
     { label: "Meals", icon: Utensils, screen: "manual" as const },
     { label: "Scan food", icon: Camera, screen: "scan" as const },
     { label: "Progress", icon: ChartNoAxesCombined, screen: "progress" as const },
-    { label: "Settings", icon: Settings, screen: null },
+    { label: "Settings", icon: Settings, screen: "settings" as const },
   ];
 
   return (
@@ -115,15 +115,14 @@ function Sidebar({ screen, onNavigate, user, onSignOut }: { screen: Screen; onNa
             >
               <Icon size={21} strokeWidth={1.8} />
               <span>{label}</span>
-              {!destination && <span className="nav-soon">Soon</span>}
             </button>
           );
         })}
       </nav>
       <button type="button" className="account-card" onClick={onSignOut} title="Sign out">
-        <div className="avatar">{(user.displayName || user.email || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</div>
+        <div className="avatar">{(plan.name || user.displayName || user.email || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</div>
         <div>
-          <strong>{user.displayName || user.email || "Your account"}</strong>
+          <strong>{plan.name || user.displayName || user.email || "Your account"}</strong>
           <span>Sign out</span>
         </div>
         <ChevronRight size={17} className="account-chevron" />
@@ -159,14 +158,14 @@ function Header({ onMenu, title }: { onMenu: () => void; title: string }) {
   );
 }
 
-function MobileNav({ screen, onNavigate, onScan, onSignOut }: { screen: Screen; onNavigate: (next: Screen) => void; onScan: () => void; onSignOut: () => void }) {
+function MobileNav({ screen, onNavigate, onScan }: { screen: Screen; onNavigate: (next: Screen) => void; onScan: () => void }) {
   return (
     <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
       <button type="button" className={screen === "today" ? "mobile-nav-item mobile-nav-item--active" : "mobile-nav-item"} onClick={() => onNavigate("today")}><House size={17} /><span>Home</span></button>
       <button type="button" className={`mobile-nav-item ${screen === "plan" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("plan")}><CalendarIcon size={17} /><span>Plan</span></button>
       <button type="button" className="mobile-scan-button" onClick={onScan} aria-label="Scan food"><Camera size={18} /></button>
       <button type="button" className={`mobile-nav-item ${screen === "progress" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("progress")}><ChartNoAxesCombined size={17} /><span>Analysis</span></button>
-      <button type="button" className="mobile-nav-item" onClick={onSignOut}><LogOut size={17} /><span>Sign out</span></button>
+      <button type="button" className={`mobile-nav-item ${screen === "settings" ? "mobile-nav-item--active" : ""}`} onClick={() => onNavigate("settings")}><Settings size={17} /><span>Settings</span></button>
     </nav>
   );
 }
@@ -311,6 +310,59 @@ function ProgressScreen({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoal
   const consumed = foods.reduce((total, food) => ({ calories: total.calories + food.calories, protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { calories: 0, protein: 0, carbs: 0, fats: 0 });
   const stats = [{ label: "Calories", value: consumed.calories, target: goals.calories, color: "coral" }, { label: "Protein", value: consumed.protein, target: goals.protein, color: "pink" }, { label: "Carbs", value: consumed.carbs, target: goals.carbs, color: "orange" }, { label: "Fats", value: consumed.fats, target: goals.fats, color: "blue" }];
   return <section className="screen screen--progress"><div className="screen-heading"><div><span className="kicker">Last 7 days</span><h1>Progress</h1></div><span className="progress-period">Today</span></div><div className="progress-grid">{stats.map((stat) => <article className={`progress-card progress-card--${stat.color}`} key={stat.label}><span>{stat.label}</span><strong>{stat.value}<small> / {stat.target}{stat.label === "Calories" ? " kcal" : " g"}</small></strong><div className="progress-bar"><i style={{ width: `${Math.min(100, (stat.value / Math.max(1, stat.target)) * 100)}%` }} /></div></article>)}</div><section className="recent-section progress-history"><div className="section-heading"><div><span className="kicker">Your activity</span><h2>Logged meals</h2></div></div>{foods.map((food) => <div className="history-row" key={`${food.name}-${food.time}`}><span>{food.name}</span><strong>{food.calories} kcal</strong><small>{food.time}</small></div>)}</section></section>;
+}
+
+function SettingsScreen({ user, plan, onSaveInterview, onSignOut, onClearLocalData }: { user: User; plan: UserPlan; onSaveInterview: (inputs: PlanInputs) => Promise<UserPlan>; onSignOut: () => void; onClearLocalData: () => void }) {
+  const [draft, setDraft] = useState<PlanInputs>({ name: plan.name, age: plan.age, sex: plan.sex, heightCm: plan.heightCm, weightKg: plan.weightKg, activity: plan.activity, goal: plan.goal });
+  const [units, setUnits] = useState<"metric" | "imperial">(() => typeof window !== "undefined" && window.localStorage.getItem("calculator-units") === "imperial" ? "imperial" : "metric");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [clearArmed, setClearArmed] = useState(false);
+  const update = <K extends keyof PlanInputs>(key: K, value: PlanInputs[K]) => { setDraft((current) => ({ ...current, [key]: value })); setSaved(false); };
+  const changeUnits = (next: "metric" | "imperial") => { setUnits(next); window.localStorage.setItem("calculator-units", next); };
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const nextPlan = await onSaveInterview({ ...draft, name: draft.name.trim() || "Mi plan" });
+      setDraft({ name: nextPlan.name, age: nextPlan.age, sex: nextPlan.sex, heightCm: nextPlan.heightCm, weightKg: nextPlan.weightKg, activity: nextPlan.activity, goal: nextPlan.goal });
+      setSaved(true);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "No se pudo guardar la entrevista.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const displayHeight = units === "metric" ? Math.round(draft.heightCm) : Math.round(draft.heightCm / 2.54);
+  const displayWeight = units === "metric" ? Math.round(draft.weightKg * 10) / 10 : Math.round(draft.weightKg * 2.20462 * 10) / 10;
+  const provider = user.providerData.some((item) => item.providerId === "google.com") ? "Google" : "Email y contraseña";
+  return (
+    <section className="screen screen--settings">
+      <div className="screen-heading"><div><span className="kicker">Account &amp; preferences</span><h1>Settings</h1></div><span className="plan-status"><Check size={15} /> Private account</span></div>
+      <div className="settings-layout">
+        <div className="settings-main">
+          <article className="settings-card settings-profile-card"><div className="settings-profile-avatar">{(user.displayName || user.email || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</div><div><span className="kicker">Your account</span><h2>{plan.name || user.displayName || "Your plan"}</h2><p>{user.email}</p><small>Signed in with {provider}</small></div><button type="button" className="text-button" onClick={onSignOut}><LogOut size={15} /> Sign out</button></article>
+          <article className="settings-card"><div className="settings-card-heading"><div><span className="kicker">Initial interview</span><h2>About you</h2><p>Update these answers whenever your routine or goal changes. We’ll recalculate your daily targets.</p></div><span className="settings-step">Saved privately</span></div>
+            <form className="settings-form" onSubmit={submit}>
+              <label className="settings-field settings-field--wide">Your name<input value={draft.name} onChange={(event) => update("name", event.target.value)} autoComplete="name" required /></label>
+              <div className="settings-form-grid"><label className="settings-field">Age<input type="number" min="13" max="100" value={draft.age} onChange={(event) => update("age", Number(event.target.value))} required /></label><label className="settings-field">Sex<select value={draft.sex} onChange={(event) => update("sex", event.target.value as Sex)}><option value="female">Female</option><option value="male">Male</option><option value="other">Prefer not to say</option></select></label><label className="settings-field">Height ({units === "metric" ? "cm" : "in"})<input type="number" min={units === "metric" ? "120" : "47"} max={units === "metric" ? "230" : "91"} value={displayHeight} onChange={(event) => update("heightCm", units === "metric" ? Number(event.target.value) : Number(event.target.value) * 2.54)} required /></label><label className="settings-field">Weight ({units === "metric" ? "kg" : "lb"})<input type="number" min={units === "metric" ? "35" : "77"} max={units === "metric" ? "300" : "660"} value={displayWeight} onChange={(event) => update("weightKg", units === "metric" ? Number(event.target.value) : Number(event.target.value) / 2.20462)} required /></label></div>
+              <div className="settings-section-label">Activity level</div><div className="settings-choice-grid">{([ ["low", "Mostly seated", "Little structured exercise"], ["moderate", "Active", "Exercise a few times a week"], ["high", "Very active", "Frequent training or active work"] ] as const).map(([value, label, description]) => <button key={value} type="button" className={`settings-choice ${draft.activity === value ? "settings-choice--active" : ""}`} onClick={() => update("activity", value as ActivityLevel)}><strong>{label}</strong><small>{description}</small></button>)}</div>
+              <div className="settings-section-label">Main goal</div><div className="settings-choice-grid settings-choice-grid--goals">{([ ["lose", "Lose weight", "A steady calorie deficit"], ["maintain", "Maintain", "Stay close to your needs"], ["gain", "Build strength", "A gentle calorie surplus"] ] as const).map(([value, label, description]) => <button key={value} type="button" className={`settings-choice ${draft.goal === value ? "settings-choice--active" : ""}`} onClick={() => update("goal", value as GoalType)}><strong>{label}</strong><small>{description}</small></button>)}</div>
+              {error && <p className="auth-error" role="alert">{error}</p>}{saved && <p className="auth-notice" role="status">Interview saved. Your daily targets were recalculated.</p>}
+              <div className="settings-form-actions"><span><Sparkles size={15} /> Current target: {plan.calories} kcal</span><button type="submit" className="dark-button" disabled={saving}>{saving ? "Saving…" : "Save & recalculate"}<Check size={16} /></button></div>
+            </form>
+          </article>
+        </div>
+        <aside className="settings-aside">
+          <article className="settings-card"><div className="settings-card-heading"><div><span className="kicker">Display</span><h2>Units</h2></div></div><div className="settings-unit-toggle"><button type="button" className={units === "metric" ? "settings-unit--active" : ""} onClick={() => changeUnits("metric")}>Metric<span>cm · kg</span></button><button type="button" className={units === "imperial" ? "settings-unit--active" : ""} onClick={() => changeUnits("imperial")}>Imperial<span>in · lb</span></button></div><p className="settings-help">Your choice only changes how measurements are shown. Plans are always calculated consistently.</p></article>
+          <article className="settings-card settings-target-card"><span className="kicker">Current plan</span><h2>{plan.calories} <small>kcal</small></h2><div className="settings-target-row"><span>Protein</span><strong>{plan.protein}g</strong></div><div className="settings-target-row"><span>Carbs</span><strong>{plan.carbs}g</strong></div><div className="settings-target-row"><span>Fats</span><strong>{plan.fats}g</strong></div><p className="settings-help">Edit the interview to refresh these numbers automatically.</p></article>
+          <article className="settings-card settings-data-card"><span className="kicker">This device</span><h2>Local meal data</h2><p>Your current food log and saved recipes are stored in this browser.</p><button type="button" className="danger-button" onClick={() => { if (clearArmed) { onClearLocalData(); setClearArmed(false); } else setClearArmed(true); }}>{clearArmed ? "Tap again to clear" : "Clear meal history"}</button>{clearArmed && <button type="button" className="text-button settings-cancel-clear" onClick={() => setClearArmed(false)}>Cancel</button>}</article>
+        </aside>
+      </div>
+    </section>
+  );
 }
 
 function ScanScreen({ preview, onScan, onBarcode, onBack, onUpload, analyzing, error }: { preview: string; onScan: (mode?: ScanMode, image?: string) => void; onBarcode: (barcode: string) => void; onBack: () => void; onUpload: (event: ChangeEvent<HTMLInputElement>) => void; analyzing: boolean; error: string | null }) {
@@ -492,10 +544,11 @@ type CalCulatorAppProps = {
   user: User;
   plan: UserPlan;
   onPlanSave: (goals: DailyGoals) => Promise<void>;
+  onInterviewSave: (inputs: PlanInputs) => Promise<UserPlan>;
   onSignOut: () => void;
 };
 
-export default function CalCulatorApp({ user, plan, onPlanSave, onSignOut }: CalCulatorAppProps) {
+export default function CalCulatorApp({ user, plan, onPlanSave, onInterviewSave, onSignOut }: CalCulatorAppProps) {
   const [screen, setScreen] = useState<Screen>("today");
   const [foods, setFoods] = useState<FoodEntry[]>(initialFoods);
   const [scanPreview, setScanPreview] = useState("/food/pancakes.png");
@@ -607,6 +660,17 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onSignOut }: Cal
     setGoals(next);
     void onPlanSave(next);
   };
+  const saveInterview = async (inputs: PlanInputs) => {
+    const nextPlan = await onInterviewSave(inputs);
+    setGoals(nextPlan);
+    return nextPlan;
+  };
+  const clearLocalData = () => {
+    setFoods([]);
+    setRecipes([]);
+    window.localStorage.removeItem("calculator-food-log");
+    window.localStorage.removeItem("calculator-recipes");
+  };
 
   const navigate = (next: Screen) => {
     setMobileSidebar(false);
@@ -616,16 +680,17 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onSignOut }: Cal
   return (
     <main className="app-shell">
       <div className={`mobile-sidebar-backdrop ${mobileSidebar ? "mobile-sidebar-backdrop--visible" : ""}`} onClick={() => setMobileSidebar(false)} />
-      <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} onSignOut={onSignOut} /></div>
+      <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} plan={plan} onSignOut={onSignOut} /></div>
       <div className="app-content">
-        <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? "Today" : screen === "scan" ? "Scan food" : screen === "result" ? "Nutrition result" : screen === "manual" ? "Add food" : screen === "plan" ? "Daily goals" : "Progress"} />
+        <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? "Today" : screen === "scan" ? "Scan food" : screen === "result" ? "Nutrition result" : screen === "manual" ? "Add food" : screen === "plan" ? "Daily goals" : screen === "progress" ? "Progress" : "Settings"} />
         {screen === "today" && <TodayScreen foods={foods} goals={goals} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} />}
         {screen === "scan" && <ScanScreen preview={scanPreview} onScan={showResult} onBarcode={lookupBarcode} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} error={scanError} />}
         {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} />}
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
         {screen === "plan" && <PlanScreen goals={goals} onSave={saveGoals} />}
         {screen === "progress" && <ProgressScreen foods={foods} goals={goals} />}
-        <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} onSignOut={onSignOut} />
+        {screen === "settings" && <SettingsScreen user={user} plan={plan} onSaveInterview={saveInterview} onSignOut={onSignOut} onClearLocalData={clearLocalData} />}
+        <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} />
       </div>
     </main>
   );

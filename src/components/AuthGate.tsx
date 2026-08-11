@@ -203,11 +203,16 @@ export default function AuthGate() {
     });
   }, []);
 
-  const createPlan = async (inputs: PlanInputs) => {
+  const savePlan = async (inputs: PlanInputs) => {
     if (!user || !db) throw new Error("Firebase todavía no está conectado.");
     const nextPlan = calculatePlan(inputs);
     await setDoc(doc(db, "users", user.uid, "profile", "plan"), { ...nextPlan, updatedAt: serverTimestamp() }, { merge: true });
     setPlan(nextPlan);
+    return nextPlan;
+  };
+
+  const createPlan = async (inputs: PlanInputs) => {
+    await savePlan(inputs);
   };
 
   const updateGoals = async (goals: DailyGoals) => {
@@ -220,5 +225,5 @@ export default function AuthGate() {
   if (!authReady || (user && planLoading)) return <main className="app-loading"><div className="loading-mark">CalCulator</div><div className="processing-spinner" /><p>Preparing your personal space…</p></main>;
   if (!user) return <AuthScreen />;
   if (!plan) return <OnboardingScreen user={user} onComplete={createPlan} />;
-  return <CalCulatorApp user={user} plan={plan} onPlanSave={updateGoals} onSignOut={() => { if (auth) void signOut(auth); }} />;
+  return <CalCulatorApp user={user} plan={plan} onPlanSave={updateGoals} onInterviewSave={savePlan} onSignOut={() => { if (auth) void signOut(auth); }} />;
 }
