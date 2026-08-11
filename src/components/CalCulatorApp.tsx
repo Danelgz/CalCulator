@@ -190,17 +190,18 @@ function DateStrip() {
 function CaloriesCard({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoals }) {
   const consumed = foods.reduce((total, food) => total + food.calories, 0);
   const remaining = Math.max(0, goals.calories - consumed);
-  const percentage = Math.min(100, Math.round((consumed / Math.max(1, goals.calories)) * 100));
+  const remainingPercentage = Math.min(100, Math.round((remaining / Math.max(1, goals.calories)) * 100));
+  const consumedPercentage = Math.min(100, Math.round((consumed / Math.max(1, goals.calories)) * 100));
   return (
     <article className="calories-card">
       <div>
         <span className="eyebrow">Calories left</span>
         <strong className="calories-number">{remaining}</strong>
-        <span className="calories-caption">of {goals.calories} kcal daily target</span>
+        <span className="calories-caption">of {goals.calories} kcal daily target · {consumedPercentage}% used</span>
       </div>
-      <div className="calories-ring" aria-label={`${remaining} calories left out of ${goals.calories}`}>
+      <div className="calories-ring" style={{ "--ring-progress": `${remainingPercentage * 3.6}deg` } as CSSProperties} aria-label={`${remainingPercentage}% of your calories remain`}>
         <div className="ring-progress" />
-        <div className="ring-center">{percentage}%</div>
+        <div className="ring-center">{remainingPercentage}%</div>
         <span className="ring-min">0</span>
         <span className="ring-max">{goals.calories}</span>
       </div>
@@ -208,13 +209,14 @@ function CaloriesCard({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoals 
   );
 }
 
-function MacroCard({ label, value, target, color, icon: Icon }: { label: string; value: string; target: string; color: string; icon: typeof Utensils }) {
+function MacroCard({ label, value, target, color, icon: Icon }: { label: string; value: number; target: number; color: string; icon: typeof Utensils }) {
+  const percentage = Math.min(100, Math.round((value / Math.max(1, target)) * 100));
   return (
     <article className={`macro-card macro-card--${color}`}>
       <div className="macro-heading"><span>{label}</span><Icon size={19} strokeWidth={1.7} /></div>
-      <strong>{value}</strong>
-      <div className="macro-ring"><span>◌</span></div>
-      <span className="macro-target">{target}</span>
+      <strong>{value}g</strong>
+      <div className="macro-ring" style={{ "--ring-progress": `${percentage * 3.6}deg` } as CSSProperties} aria-label={`${percentage}% of ${label.toLowerCase()} target`}><span>{percentage}%</span></div>
+      <span className="macro-target">{value} / {target}g</span>
     </article>
   );
 }
@@ -241,9 +243,9 @@ function FoodRow({ food, onSelect }: { food: FoodEntry; onSelect: () => void }) 
 function TodayScreen({ foods, goals, onScan, onManual, onSelectFood }: { foods: FoodEntry[]; goals: DailyGoals; onScan: () => void; onManual: () => void; onSelectFood: () => void }) {
   const consumed = foods.reduce((total, food) => ({ protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { protein: 0, carbs: 0, fats: 0 });
   const macroCards = [
-    { label: "Protein", value: `${consumed.protein}g`, target: `${consumed.protein} / ${goals.protein} g`, color: "coral", icon: Utensils },
-    { label: "Carbs", value: `${consumed.carbs}g`, target: `${consumed.carbs} / ${goals.carbs} g`, color: "orange", icon: Wheat },
-    { label: "Fats", value: `${consumed.fats}g`, target: `${consumed.fats} / ${goals.fats} g`, color: "blue", icon: HeartPulse },
+    { label: "Protein", value: consumed.protein, target: goals.protein, color: "coral", icon: Utensils },
+    { label: "Carbs", value: consumed.carbs, target: goals.carbs, color: "orange", icon: Wheat },
+    { label: "Fats", value: consumed.fats, target: goals.fats, color: "blue", icon: HeartPulse },
   ];
   return (
     <section className="screen screen--today">
