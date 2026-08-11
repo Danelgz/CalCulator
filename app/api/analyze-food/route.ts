@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
 import type { FoodAnalysis } from "@/lib/nutrition";
 
@@ -6,14 +6,12 @@ export const runtime = "nodejs";
 
 const analysisSchema = {
   type: "object",
-  additionalProperties: false,
   properties: {
     mealName: { type: "string" },
     category: { type: "string" },
     confidence: { type: "number" },
     total: {
       type: "object",
-      additionalProperties: false,
       properties: {
         calories: { type: "number" },
         proteinGrams: { type: "number" },
@@ -26,7 +24,6 @@ const analysisSchema = {
       type: "array",
       items: {
         type: "object",
-        additionalProperties: false,
         properties: {
           name: { type: "string" },
           amount: { type: "string" },
@@ -47,8 +44,10 @@ const analysisSchema = {
   required: ["mealName", "category", "confidence", "total", "items", "healthScore", "notes", "assumptions"],
 } as const;
 
-function isImageDataUrl(value: unknown): value is string {
-  return typeof value === "string" && /^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=]+$/i.test(value);
+function parseImageDataUrl(value: unknown) {
+  if (typeof value !== "string") return null;
+  const match = value.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([a-z0-9+/=]+)$/i);
+  return match ? { mimeType: match[1], data: match[2] } : null;
 }
 
 function numberOrZero(value: unknown) {
@@ -90,8 +89,8 @@ function normalizeAnalysis(value: unknown): FoodAnalysis {
 }
 
 export async function POST(request: Request) {
-  if (!process.env.OPENAI_API_KEY) {
-    return NextResponse.json({ error: "Falta configurar OPENAI_API_KEY en Vercel." }, { status: 503 });
+  if (!process.env.GEMINI_API_KEY) {
+    return NextResponse.json({ error: "Falta configurar GEMINI_API_KEY en Vercel." }, { status: 503 });
   }
 
   let body: { imageDataUrl?: unknown; mode?: unknown };
@@ -101,38 +100,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "La petición no contiene un JSON válido." }, { status: 400 });
   }
 
-  if (!isImageDataUrl(body.imageDataUrl) || body.imageDataUrl.length > 12_000_000) {
+  const image = parseImageDataUrl(body.imageDataUrl);
+  if (!image || image.data.length > 12_000_000) {
     return NextResponse.json({ error: "Sube una imagen JPG, PNG o WEBP de menos de 9 MB." }, { status: 400 });
   }
 
   const mode = body.mode === "label" ? "nutrition label" : "food photo";
-  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
   try {
-    const response = await client.responses.create({
-      model: process.env.OPENAI_FOOD_MODEL ?? "gpt-5.6",
-      input: [
-        {
-          role: "system",
-          content: "You are a careful nutrition estimation assistant. Return only the requested JSON. Never present estimates as medical advice. Use grams and kcal, identify separate foods when possible, and clearly state assumptions.",
-        },
-        {
-          role: "user",
-          content: [
-            {
-              type: "input_text",
-              text: `Analyze this ${mode}. Estimate visible foods and portions. If this is a label, read the nutrition values and use the serving shown. For a meal photo, infer a reasonable portion from visual context. Return all text in Spanish. Calories and macros must describe the whole visible portion.`,
-            },
-            { type: "input_image", image_url: body.imageDataUrl, detail: "high" },
-          ],
-        },
+    const response = await ai.models.generateContent({
+      model: process.env.GEMINI_FOOD_MODEL ?? "gemini-2.5-flash-lite",
+      contents: [
+        { inlineData: { mimeType: image.mimeType, data: image.data } },
+        { text: `Analyze this ${mode}. Identify separate foods and estimate portions. If this is a label, read the serving values shown. Return all text in Spanish. Calories and macros must describe the whole visible portion. Never present the result as medical advice; include uncertainty in assumptions.` },
       ],
-      text: { format: { type: "json_schema", name: "food_analysis", strict: true, schema: analysisSchema } },
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: analysisSchema,
+      },
     });
 
-    return NextResponse.json(normalizeAnalysis(JSON.parse(response.output_text)));
+    return NextResponse.json(normalizeAnalysis(JSON.parse(response.text ?? "{}")));
   } catch (error) {
-    console.error("Food analysis failed", error);
+    console.error("Gemini food analysis failed", error);
     return NextResponse.json({ error: "No hemos podido analizar la imagen. Prueba con más luz y vuelve a intentarlo." }, { status: 502 });
   }
 }

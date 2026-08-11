@@ -444,20 +444,23 @@ export default function CalCulatorApp() {
   const [goalsLoaded, setGoalsLoaded] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("calculator-food-log");
-      if (saved) setFoods(JSON.parse(saved) as FoodEntry[]);
-      const savedRecipes = window.localStorage.getItem("calculator-recipes");
-      if (savedRecipes) setRecipes(JSON.parse(savedRecipes) as ManualFood[]);
-      const savedGoals = window.localStorage.getItem("calculator-daily-goals");
-      if (savedGoals) setGoals(JSON.parse(savedGoals) as DailyGoals);
-    } catch {
-      // Keep the visual starter diary if local storage is unavailable.
-    } finally {
-      setDiaryLoaded(true);
-      setRecipesLoaded(true);
-      setGoalsLoaded(true);
-    }
+    const loadSavedData = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem("calculator-food-log");
+        if (saved) setFoods(JSON.parse(saved) as FoodEntry[]);
+        const savedRecipes = window.localStorage.getItem("calculator-recipes");
+        if (savedRecipes) setRecipes(JSON.parse(savedRecipes) as ManualFood[]);
+        const savedGoals = window.localStorage.getItem("calculator-daily-goals");
+        if (savedGoals) setGoals(JSON.parse(savedGoals) as DailyGoals);
+      } catch {
+        // Keep the visual starter diary if local storage is unavailable.
+      } finally {
+        setDiaryLoaded(true);
+        setRecipesLoaded(true);
+        setGoalsLoaded(true);
+      }
+    }, 0);
+    return () => window.clearTimeout(loadSavedData);
   }, []);
 
   useEffect(() => {
