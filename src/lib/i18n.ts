@@ -138,3 +138,46 @@ export function getCopy(language: LanguageCode) {
 export function getLocale(language: LanguageCode) {
   return languageOptions.find((option) => option.code === language)?.locale || "en-US";
 }
+
+export type CoachCopy = {
+  label: string;
+  title: string;
+  kicker: string;
+  subtitle: string;
+  placeholder: string;
+  send: string;
+  thinking: string;
+  disclaimer: string;
+  suggestions: string[];
+  clear: string;
+  tryAsking: string;
+  todaysTargets: string;
+};
+
+const englishCoach: CoachCopy = {
+  label: "AI Coach",
+  title: "Your nutrition coach",
+  kicker: "Personal guidance",
+  subtitle: "Ask about your meals, get practical advice or create a day of eating around your goals.",
+  placeholder: "Ask your coach anything…",
+  send: "Send",
+  thinking: "Thinking through your plan…",
+  disclaimer: "This coach gives general wellness guidance, not medical advice. Check important changes with a qualified professional.",
+  suggestions: ["Create a one-day diet for my goals", "How can I reach my protein target?", "Give me three quick dinner ideas"],
+  clear: "Clear chat",
+  tryAsking: "Try asking",
+  todaysTargets: "Today’s targets",
+};
+
+const coachTranslations: Record<LanguageCode, CoachCopy> = {
+  en: englishCoach,
+  es: { label: "Asistente IA", title: "Tu asesor nutricional", kicker: "Asesoramiento personal", subtitle: "Pregunta sobre tus comidas, recibe consejos prácticos o crea un día de dieta según tus objetivos.", placeholder: "Pregunta lo que quieras…", send: "Enviar", thinking: "Preparando tu recomendación…", disclaimer: "Este asistente ofrece orientación general de bienestar, no consejo médico. Consulta los cambios importantes con un profesional cualificado.", suggestions: ["Créame una dieta de un día según mis objetivos", "¿Cómo llego a mi objetivo de proteínas?", "Dame tres cenas rápidas"], clear: "Borrar conversación", tryAsking: "Prueba a preguntar", todaysTargets: "Objetivos de hoy" },
+  eu: { label: "IA aholkularia", title: "Zure nutrizio-aholkularia", kicker: "Aholku pertsonalak", subtitle: "Galdetu otorduei buruz, jaso aholku praktikoak edo sortu eguneko dieta zure helburuen arabera.", placeholder: "Galdetu nahi duzuna…", send: "Bidali", thinking: "Zure gomendioa prestatzen…", disclaimer: "Laguntzaile honek ongizateari buruzko orientazio orokorra ematen du, ez da aholku medikoa.", suggestions: ["Sortu egun bateko dieta nire helburuetarako", "Nola iritsi proteina-helburura?", "Eman hiru afari azkar"], clear: "Elkarrizketa garbitu", tryAsking: "Saiatu galdetzen", todaysTargets: "Gaurko helburuak" },
+  fr: { label: "Coach IA", title: "Votre coach nutrition", kicker: "Conseils personnalisés", subtitle: "Posez vos questions sur vos repas, recevez des conseils pratiques ou créez une journée adaptée à vos objectifs.", placeholder: "Demandez conseil…", send: "Envoyer", thinking: "Préparation de votre recommandation…", disclaimer: "Ce coach fournit des conseils généraux de bien-être, pas un avis médical.", suggestions: ["Crée une journée de repas pour mes objectifs", "Comment atteindre mon objectif de protéines ?", "Donne-moi trois dîners rapides"], clear: "Effacer la conversation", tryAsking: "Essayez de demander", todaysTargets: "Objectifs du jour" },
+  de: { label: "KI-Coach", title: "Dein Ernährungscoach", kicker: "Persönliche Beratung", subtitle: "Frage nach deinen Mahlzeiten, erhalte praktische Tipps oder erstelle einen Tagesplan für deine Ziele.", placeholder: "Frag deinen Coach…", send: "Senden", thinking: "Deine Empfehlung wird erstellt…", disclaimer: "Dieser Coach gibt allgemeine Wellness-Hinweise und ersetzt keine medizinische Beratung.", suggestions: ["Erstelle einen Tagesplan für meine Ziele", "Wie erreiche ich mein Proteinziel?", "Nenne mir drei schnelle Abendessen"], clear: "Chat löschen", tryAsking: "Frage zum Beispiel", todaysTargets: "Tagesziele" },
+  "es-419": { label: "Asistente IA", title: "Tu asesor nutricional", kicker: "Consejos personalizados", subtitle: "Pregunta sobre tus comidas, recibe consejos prácticos o crea un día de dieta según tus objetivos.", placeholder: "Pregúntame lo que quieras…", send: "Enviar", thinking: "Preparando tu recomendación…", disclaimer: "Este asistente ofrece orientación general, no consejo médico.", suggestions: ["Créame una dieta de un día según mis objetivos", "¿Cómo llego a mi objetivo de proteínas?", "Dame tres cenas rápidas"], clear: "Borrar conversación", tryAsking: "Prueba a preguntar", todaysTargets: "Objetivos de hoy" },
+};
+
+export function getCoachCopy(language: LanguageCode) {
+  return coachTranslations[language] || englishCoach;
+}

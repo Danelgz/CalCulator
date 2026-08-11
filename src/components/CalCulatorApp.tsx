@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
 import type { User } from "firebase/auth";
 import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
-import { accentOptions, getCopy, getLocale, themeOptions, type AppCopy, type AppPreferences, type LanguageCode } from "@/lib/i18n";
+import { accentOptions, getCoachCopy, getCopy, getLocale, themeOptions, type AppCopy, type AppPreferences, type CoachCopy, type LanguageCode } from "@/lib/i18n";
 import type { ActivityLevel, DailyGoals, GoalType, PlanInputs, Sex, UserPlan } from "@/lib/plan";
 import {
   ArrowLeft,
@@ -24,19 +24,21 @@ import {
   Info,
   LogOut,
   Menu,
+  MessageCircle,
   Minus,
   MoreHorizontal,
   Pencil,
   Plus,
   ScanLine,
   Settings,
+  Send,
   Sparkles,
   Tags,
   Utensils,
   Wheat,
 } from "lucide-react";
 
-type Screen = "today" | "scan" | "result" | "manual" | "plan" | "progress" | "settings";
+type Screen = "today" | "scan" | "result" | "manual" | "plan" | "progress" | "coach" | "settings";
 type ScanMode = "food" | "label";
 
 type FoodEntry = {
@@ -77,13 +79,14 @@ function IconBadge({ children, color = "coral" }: { children: React.ReactNode; c
   return <span className={`icon-badge icon-badge--${color}`}>{children}</span>;
 }
 
-function Sidebar({ screen, onNavigate, user, plan, onSignOut, copy }: { screen: Screen; onNavigate: (next: Screen) => void; user: User; plan: UserPlan; onSignOut: () => void; copy: AppCopy }) {
+function Sidebar({ screen, onNavigate, user, plan, onSignOut, copy, coachCopy }: { screen: Screen; onNavigate: (next: Screen) => void; user: User; plan: UserPlan; onSignOut: () => void; copy: AppCopy; coachCopy: CoachCopy }) {
   const items = [
     { label: copy.today, icon: House, screen: "today" as const },
     { label: copy.plan, icon: CalendarIcon, screen: "plan" as const },
     { label: copy.meals, icon: Utensils, screen: "manual" as const },
     { label: copy.scanFood, icon: Camera, screen: "scan" as const },
     { label: copy.progress, icon: ChartNoAxesCombined, screen: "progress" as const },
+    { label: coachCopy.label, icon: MessageCircle, screen: "coach" as const },
     { label: copy.settings, icon: Settings, screen: "settings" as const },
   ];
 
@@ -340,6 +343,54 @@ function ProgressScreen({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoal
   const consumed = foods.reduce((total, food) => ({ calories: total.calories + food.calories, protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { calories: 0, protein: 0, carbs: 0, fats: 0 });
   const stats = [{ label: "Calories", value: consumed.calories, target: goals.calories, color: "coral" }, { label: "Protein", value: consumed.protein, target: goals.protein, color: "pink" }, { label: "Carbs", value: consumed.carbs, target: goals.carbs, color: "orange" }, { label: "Fats", value: consumed.fats, target: goals.fats, color: "blue" }];
   return <section className="screen screen--progress"><div className="screen-heading"><div><span className="kicker">Last 7 days</span><h1>Progress</h1></div><span className="progress-period">Today</span></div><div className="progress-grid">{stats.map((stat) => <article className={`progress-card progress-card--${stat.color}`} key={stat.label}><span>{stat.label}</span><strong>{stat.value}<small> / {stat.target}{stat.label === "Calories" ? " kcal" : " g"}</small></strong><div className="progress-bar"><i style={{ width: `${Math.min(100, (stat.value / Math.max(1, stat.target)) * 100)}%` }} /></div></article>)}</div><section className="recent-section progress-history"><div className="section-heading"><div><span className="kicker">Your activity</span><h2>Logged meals</h2></div></div>{foods.map((food) => <div className="history-row" key={`${food.name}-${food.time}`}><span>{food.name}</span><strong>{food.calories} kcal</strong><small>{food.time}</small></div>)}</section></section>;
+}
+
+type CoachMessage = { role: "user" | "assistant"; content: string };
+
+function CoachScreen({ plan, foods, language, coachCopy, copy }: { plan: UserPlan; foods: FoodEntry[]; language: LanguageCode; coachCopy: CoachCopy; copy: AppCopy }) {
+  const firstMessage: CoachMessage = { role: "assistant", content: `${coachCopy.title}. ${coachCopy.subtitle}` };
+  const [messages, setMessages] = useState<CoachMessage[]>([firstMessage]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const askCoach = async (value = input) => {
+    const message = value.trim();
+    if (!message || busy) return;
+    setInput("");
+    setError(null);
+    setMessages((current) => [...current, { role: "user", content: message }]);
+    setBusy(true);
+    try {
+      const response = await fetch("/api/ai-coach", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, language, plan: { calories: plan.calories, protein: plan.protein, carbs: plan.carbs, fats: plan.fats, goal: plan.goal, activity: plan.activity }, recentMeals: foods.slice(0, 8).map((food) => ({ name: food.name, calories: food.calories, protein: food.protein, carbs: food.carbs, fats: food.fats, date: food.date })) }) });
+      const data = await response.json() as { answer?: string; error?: string };
+      if (!response.ok || !data.answer) throw new Error(data.error || "No hemos podido obtener una respuesta.");
+      setMessages((current) => [...current, { role: "assistant", content: data.answer || "" }]);
+    } catch (coachError) {
+      setError(coachError instanceof Error ? coachError.message : "No hemos podido responder ahora.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="screen screen--coach">
+      <div className="screen-heading"><div><span className="kicker">{coachCopy.kicker}</span><h1>{coachCopy.title}</h1></div><span className="coach-target-badge"><Sparkles size={14} /> {plan.calories} kcal</span></div>
+      <div className="coach-layout">
+        <article className="coach-card">
+          <div className="coach-chat-head"><div className="coach-avatar"><Sparkles size={20} /></div><div><strong>{coachCopy.label}</strong><span>{coachCopy.subtitle}</span></div><button type="button" className="text-button" onClick={() => setMessages([firstMessage])}>{coachCopy.clear}</button></div>
+          <div className="coach-messages" aria-live="polite">
+            {messages.map((message, index) => <div key={`${message.role}-${index}`} className={`coach-message coach-message--${message.role}`}><span>{message.content}</span></div>)}
+            {busy && <div className="coach-message coach-message--assistant coach-message--thinking"><span><i /><i /><i />{coachCopy.thinking}</span></div>}
+          </div>
+          <form className="coach-composer" onSubmit={(event) => { event.preventDefault(); void askCoach(); }}><input value={input} onChange={(event) => setInput(event.target.value)} placeholder={coachCopy.placeholder} disabled={busy} /><button type="submit" className="coach-send" disabled={busy || !input.trim()} aria-label={coachCopy.send}><Send size={17} /></button></form>
+          {error && <p className="auth-error coach-error" role="alert">{error}</p>}
+          <small className="coach-disclaimer">{coachCopy.disclaimer}</small>
+        </article>
+        <aside className="coach-side-card"><span className="kicker">{coachCopy.kicker}</span><h2>{coachCopy.tryAsking}</h2><div className="coach-suggestions">{coachCopy.suggestions.map((suggestion) => <button key={suggestion} type="button" onClick={() => { void askCoach(suggestion); }} disabled={busy}><MessageCircle size={15} /><span>{suggestion}</span><ChevronRight size={15} /></button>)}</div><div className="coach-goals"><span>{coachCopy.todaysTargets}</span><strong>{plan.calories} kcal</strong><div><i style={{ width: `${Math.min(100, plan.protein / 2)}%` }} /><span>{plan.protein}g {copy.protein.toLowerCase()}</span></div><div><i style={{ width: `${Math.min(100, plan.carbs / 3)}%` }} /><span>{plan.carbs}g {copy.carbs.toLowerCase()}</span></div><div><i style={{ width: `${Math.min(100, plan.fats / 1.5)}%` }} /><span>{plan.fats}g {copy.fats.toLowerCase()}</span></div></div></aside>
+      </div>
+    </section>
+  );
 }
 
 function SettingsScreen({ user, plan, preferences, onSavePreferences, onSaveInterview, onSignOut, onClearLocalData, copy }: { user: User; plan: UserPlan; preferences: AppPreferences; onSavePreferences: (nextPreferences: AppPreferences) => Promise<void>; onSaveInterview: (inputs: PlanInputs) => Promise<UserPlan>; onSignOut: () => void; onClearLocalData: () => void; copy: AppCopy }) {
@@ -614,6 +665,7 @@ type CalCulatorAppProps = {
 
 export default function CalCulatorApp({ user, plan, preferences, onPreferencesSave, onPlanSave, onInterviewSave, onSignOut }: CalCulatorAppProps) {
   const copy = getCopy(preferences.language);
+  const coachCopy = getCoachCopy(preferences.language);
   const locale = getLocale(preferences.language);
   const [screen, setScreen] = useState<Screen>("today");
   const [foods, setFoods] = useState<FoodEntry[]>([]);
@@ -773,15 +825,16 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   return (
     <main className="app-shell" data-theme={preferences.theme} data-accent={preferences.accent}>
       <div className={`mobile-sidebar-backdrop ${mobileSidebar ? "mobile-sidebar-backdrop--visible" : ""}`} onClick={() => setMobileSidebar(false)} />
-      <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} plan={plan} onSignOut={onSignOut} copy={copy} /></div>
+      <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} plan={plan} onSignOut={onSignOut} copy={copy} coachCopy={coachCopy} /></div>
       <div className="app-content">
-        <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? copy.today : screen === "scan" ? copy.scanFood : screen === "result" ? copy.nutritionResult : screen === "manual" ? copy.addFood : screen === "plan" ? copy.dailyGoals : screen === "progress" ? copy.progress : copy.settings} />
+        <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? copy.today : screen === "scan" ? copy.scanFood : screen === "result" ? copy.nutritionResult : screen === "manual" ? copy.addFood : screen === "plan" ? copy.dailyGoals : screen === "progress" ? copy.progress : screen === "coach" ? coachCopy.title : copy.settings} />
         {screen === "today" && <TodayScreen foods={foods.filter((food) => food.date === selectedDate)} goals={goals} selectedDate={selectedDate} onSelectDate={setSelectedDate} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} copy={copy} locale={locale} />}
         {screen === "scan" && <ScanScreen preview={scanPreview} frozen={scanFrozen} onScan={showResult} onBarcode={lookupBarcode} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} error={scanError} />}
         {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} onEditItemGrams={editItemGrams} />}
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
         {screen === "plan" && <PlanScreen goals={goals} onSave={saveGoals} />}
         {screen === "progress" && <ProgressScreen foods={foods} goals={goals} />}
+        {screen === "coach" && <CoachScreen plan={plan} foods={foods} language={preferences.language} coachCopy={coachCopy} copy={copy} />}
         {screen === "settings" && <SettingsScreen user={user} plan={plan} preferences={preferences} onSavePreferences={onPreferencesSave} onSaveInterview={saveInterview} onSignOut={onSignOut} onClearLocalData={clearLocalData} copy={copy} />}
         <MobileNav screen={screen} onNavigate={navigate} onScan={() => navigate("scan")} copy={copy} />
       </div>
