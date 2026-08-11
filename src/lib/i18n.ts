@@ -241,3 +241,25 @@ const conversationTranslations: Record<LanguageCode, ConversationCopy> = {
 export function getConversationCopy(language: LanguageCode) {
   return conversationTranslations[language] || conversationTranslations.en;
 }
+
+export type WaterCopy = {
+  title: string;
+  subtitle: string;
+  glasses: string;
+  add: string;
+  remove: string;
+  dailyGoal: string;
+};
+
+const waterTranslations: Record<LanguageCode, WaterCopy> = {
+  en: { title: "Water", subtitle: "Keep your hydration moving", glasses: "glasses", add: "Add glass", remove: "Remove glass", dailyGoal: "Daily goal" },
+  es: { title: "Agua", subtitle: "Mantén tu hidratación al día", glasses: "vasos", add: "Añadir vaso", remove: "Quitar vaso", dailyGoal: "Objetivo diario" },
+  eu: { title: "Ura", subtitle: "Mantendu hidratazioa egunean", glasses: "edalontzi", add: "Edalontzia gehitu", remove: "Edalontzia kendu", dailyGoal: "Eguneko helburua" },
+  fr: { title: "Eau", subtitle: "Gardez une bonne hydratation", glasses: "verres", add: "Ajouter un verre", remove: "Retirer un verre", dailyGoal: "Objectif quotidien" },
+  de: { title: "Wasser", subtitle: "Behalte deine Flüssigkeit im Blick", glasses: "Gläser", add: "Glas hinzufügen", remove: "Glas entfernen", dailyGoal: "Tagesziel" },
+  "es-419": { title: "Agua", subtitle: "Mantén tu hidratación al día", glasses: "vasos", add: "Añadir vaso", remove: "Quitar vaso", dailyGoal: "Objetivo diario" },
+};
+
+export function getWaterCopy(language: LanguageCode) {
+  return waterTranslations[language] || waterTranslations.en;
+}

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } fro
 import type { User } from "firebase/auth";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
-import { accentOptions, getCoachCopy, getConversationCopy, getCopy, getLocale, getVoiceCopy, getVoiceSettingsCopy, themeOptions, type AppCopy, type AppPreferences, type CoachCopy, type LanguageCode } from "@/lib/i18n";
+import { accentOptions, getCoachCopy, getConversationCopy, getCopy, getLocale, getVoiceCopy, getVoiceSettingsCopy, getWaterCopy, themeOptions, type AppCopy, type AppPreferences, type CoachCopy, type LanguageCode, type WaterCopy } from "@/lib/i18n";
 import { db } from "@/lib/firebase";
 import type { ActivityLevel, DailyGoals, GoalType, PlanInputs, Sex, UserPlan } from "@/lib/plan";
 import {
@@ -19,6 +19,7 @@ import {
   ChevronRight,
   CircleHelp,
   Clock3,
+  Droplets,
   Flame,
   Globe2,
   HeartPulse,
@@ -252,7 +253,29 @@ function FoodRow({ food, onSelect, copy }: { food: FoodEntry; onSelect: () => vo
   );
 }
 
-function TodayScreen({ foods, goals, selectedDate, onSelectDate, onScan, onManual, onSelectFood, copy, locale }: { foods: FoodEntry[]; goals: DailyGoals; selectedDate: string; onSelectDate: (next: string) => void; onScan: () => void; onManual: () => void; onSelectFood: () => void; copy: AppCopy; locale: string }) {
+function WaterCard({ glasses, onChange, waterCopy }: { glasses: number; onChange: (next: number) => void; waterCopy: WaterCopy }) {
+  const target = 8;
+  return (
+    <article className="water-card">
+      <div className="water-card-copy">
+        <div className="water-card-heading">
+          <span className="water-card-icon"><Droplets size={19} strokeWidth={1.8} /></span>
+          <div><h2>{waterCopy.title}</h2><p>{waterCopy.subtitle}</p></div>
+        </div>
+        <div className="water-progress" aria-label={`${glasses} ${waterCopy.glasses} / ${target}`}>
+          {Array.from({ length: target }, (_, index) => <i key={index} className={index < glasses ? "water-progress--filled" : ""} />)}
+        </div>
+        <div className="water-meta"><strong>{glasses}</strong><span>/ {target} {waterCopy.glasses} · {waterCopy.dailyGoal}</span></div>
+      </div>
+      <div className="water-actions">
+        <button type="button" onClick={() => onChange(Math.max(0, glasses - 1))} disabled={glasses === 0} aria-label={waterCopy.remove}><Minus size={15} /></button>
+        <button type="button" className="water-add-button" onClick={() => onChange(Math.min(12, glasses + 1))} disabled={glasses >= 12} aria-label={waterCopy.add}><Plus size={15} /> {waterCopy.add}</button>
+      </div>
+    </article>
+  );
+}
+
+function TodayScreen({ foods, goals, water, onWaterChange, waterCopy, selectedDate, onSelectDate, onScan, onManual, onSelectFood, copy, locale }: { foods: FoodEntry[]; goals: DailyGoals; water: number; onWaterChange: (next: number) => void; waterCopy: WaterCopy; selectedDate: string; onSelectDate: (next: string) => void; onScan: () => void; onManual: () => void; onSelectFood: () => void; copy: AppCopy; locale: string }) {
   const consumed = foods.reduce((total, food) => ({ protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { protein: 0, carbs: 0, fats: 0 });
   const macroCards = [
     { label: copy.protein, value: consumed.protein, target: goals.protein, color: "coral", icon: Utensils },
@@ -273,6 +296,7 @@ function TodayScreen({ foods, goals, selectedDate, onSelectDate, onScan, onManua
         <CaloriesCard foods={foods} goals={goals} copy={copy} />
         {macroCards.map((card) => <MacroCard key={card.label} {...card} />)}
       </div>
+      <WaterCard glasses={water} onChange={onWaterChange} waterCopy={waterCopy} />
       <section className="recent-section">
         <div className="section-heading">
           <div><span className="kicker">{copy.yourLog}</span><h2>{copy.recentlyUploaded}</h2></div>
@@ -782,6 +806,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   const coachCopy = getCoachCopy(preferences.language);
   const conversationCopy = getConversationCopy(preferences.language);
   const locale = getLocale(preferences.language);
+  const waterCopy = getWaterCopy(preferences.language);
   const [screen, setScreen] = useState<Screen>("today");
   const [foods, setFoods] = useState<FoodEntry[]>([]);
   const [scanPreview, setScanPreview] = useState("/food/pancakes.png");
@@ -796,6 +821,8 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   const [recipesLoaded, setRecipesLoaded] = useState(false);
   const [goals, setGoals] = useState<DailyGoals>(plan);
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
+  const [waterByDate, setWaterByDate] = useState<Record<string, number>>({});
+  const [waterLoaded, setWaterLoaded] = useState(false);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -812,15 +839,28 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
         }
         const savedRecipes = window.localStorage.getItem("calculator-recipes");
         if (savedRecipes) setRecipes(JSON.parse(savedRecipes) as ManualFood[]);
+        const savedWater = window.localStorage.getItem(`calculator-water-log-${user.uid}`);
+        if (savedWater) {
+          const parsedWater = JSON.parse(savedWater) as unknown;
+          if (parsedWater && typeof parsedWater === "object" && !Array.isArray(parsedWater)) {
+            const safeWater = Object.fromEntries(
+              Object.entries(parsedWater as Record<string, unknown>)
+                .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
+                .map(([key, value]) => [key, Math.max(0, Math.min(12, Number(value)))])
+            );
+            setWaterByDate(safeWater);
+          }
+        }
       } catch {
         // Keep the diary empty if local storage is unavailable.
       } finally {
         setDiaryLoaded(true);
         setRecipesLoaded(true);
+        setWaterLoaded(true);
       }
     }, 0);
     return () => window.clearTimeout(loadSavedData);
-  }, []);
+  }, [user.uid]);
 
   useEffect(() => {
     if (diaryLoaded) window.localStorage.setItem("calculator-food-log", JSON.stringify(foods));
@@ -829,6 +869,10 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   useEffect(() => {
     if (recipesLoaded) window.localStorage.setItem("calculator-recipes", JSON.stringify(recipes));
   }, [recipes, recipesLoaded]);
+
+  useEffect(() => {
+    if (waterLoaded) window.localStorage.setItem(`calculator-water-log-${user.uid}`, JSON.stringify(waterByDate));
+  }, [waterByDate, waterLoaded, user.uid]);
 
   const handleUpload = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -924,11 +968,16 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
     setGoals(nextPlan);
     return nextPlan;
   };
+  const adjustWater = (next: number) => {
+    setWaterByDate((current) => ({ ...current, [selectedDate]: Math.max(0, Math.min(12, next)) }));
+  };
   const clearLocalData = () => {
     setFoods([]);
     setRecipes([]);
+    setWaterByDate({});
     window.localStorage.removeItem("calculator-food-log");
     window.localStorage.removeItem("calculator-recipes");
+    window.localStorage.removeItem(`calculator-water-log-${user.uid}`);
   };
 
   const navigate = (next: Screen) => {
@@ -943,7 +992,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
       <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} plan={plan} onSignOut={onSignOut} copy={copy} coachCopy={coachCopy} /></div>
       <div className="app-content">
         <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? copy.today : screen === "scan" ? copy.scanFood : screen === "result" ? copy.nutritionResult : screen === "manual" ? copy.addFood : screen === "plan" ? copy.dailyGoals : screen === "progress" ? copy.progress : screen === "coach" ? coachCopy.title : copy.settings} />
-        {screen === "today" && <TodayScreen foods={foods.filter((food) => food.date === selectedDate)} goals={goals} selectedDate={selectedDate} onSelectDate={setSelectedDate} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} copy={copy} locale={locale} />}
+        {screen === "today" && <TodayScreen foods={foods.filter((food) => food.date === selectedDate)} goals={goals} water={waterByDate[selectedDate] || 0} onWaterChange={adjustWater} waterCopy={waterCopy} selectedDate={selectedDate} onSelectDate={setSelectedDate} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} copy={copy} locale={locale} />}
         {screen === "scan" && <ScanScreen preview={scanPreview} frozen={scanFrozen} onScan={showResult} onBarcode={lookupBarcode} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} error={scanError} />}
         {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} onEditItemGrams={editItemGrams} />}
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
