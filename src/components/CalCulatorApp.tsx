@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, type ChangeEvent, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
 import type { User } from "firebase/auth";
 import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
 import type { DailyGoals, UserPlan } from "@/lib/plan";
@@ -313,10 +313,63 @@ function ProgressScreen({ foods, goals }: { foods: FoodEntry[]; goals: DailyGoal
   return <section className="screen screen--progress"><div className="screen-heading"><div><span className="kicker">Last 7 days</span><h1>Progress</h1></div><span className="progress-period">Today</span></div><div className="progress-grid">{stats.map((stat) => <article className={`progress-card progress-card--${stat.color}`} key={stat.label}><span>{stat.label}</span><strong>{stat.value}<small> / {stat.target}{stat.label === "Calories" ? " kcal" : " g"}</small></strong><div className="progress-bar"><i style={{ width: `${Math.min(100, (stat.value / Math.max(1, stat.target)) * 100)}%` }} /></div></article>)}</div><section className="recent-section progress-history"><div className="section-heading"><div><span className="kicker">Your activity</span><h2>Logged meals</h2></div></div>{foods.map((food) => <div className="history-row" key={`${food.name}-${food.time}`}><span>{food.name}</span><strong>{food.calories} kcal</strong><small>{food.time}</small></div>)}</section></section>;
 }
 
-function ScanScreen({ preview, onScan, onBarcode, onBack, onUpload, analyzing, error }: { preview: string; onScan: (mode?: ScanMode) => void; onBarcode: (barcode: string) => void; onBack: () => void; onUpload: (event: ChangeEvent<HTMLInputElement>) => void; analyzing: boolean; error: string | null }) {
+function ScanScreen({ preview, onScan, onBarcode, onBack, onUpload, analyzing, error }: { preview: string; onScan: (mode?: ScanMode, image?: string) => void; onBarcode: (barcode: string) => void; onBack: () => void; onUpload: (event: ChangeEvent<HTMLInputElement>) => void; analyzing: boolean; error: string | null }) {
   const [mode, setMode] = useState<"food" | "barcode" | "label">("food");
   const [barcode, setBarcode] = useState("");
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const imageStyle = { "--scan-image": `url(${preview})` } as CSSProperties;
+
+  useEffect(() => {
+    let cancelled = false;
+    const startCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError("Tu navegador no permite usar la cámara aquí. Puedes subir una foto.");
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1440 }, height: { ideal: 1920 } }, audio: false });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        setCameraReady(true);
+      } catch {
+        setCameraError("No hemos podido abrir la cámara. Revisa el permiso del navegador o sube una foto.");
+      }
+    };
+    void startCamera();
+    return () => {
+      cancelled = true;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    };
+  }, []);
+
+  const capturePhoto = () => {
+    if (mode === "barcode") return;
+    const video = videoRef.current;
+    if (!video || !cameraReady || !video.videoWidth || !video.videoHeight) {
+      onScan(mode === "label" ? "label" : "food");
+      return;
+    }
+    const scale = Math.min(1, 1600 / video.videoWidth);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    onScan(mode === "label" ? "label" : "food", canvas.toDataURL("image/jpeg", 0.88));
+  };
+
   return (
     <section className="screen screen--scan">
       <div className="screen-heading screen-heading--scan">
@@ -324,22 +377,24 @@ function ScanScreen({ preview, onScan, onBarcode, onBack, onUpload, analyzing, e
         <button type="button" className="round-icon" aria-label="More scanner options"><MoreHorizontal size={20} /></button>
       </div>
       <div className="scanner-layout">
-        <div className="scanner-stage" style={imageStyle}>
+        <div className={`scanner-stage ${cameraReady ? "scanner-stage--camera" : ""}`} style={imageStyle}>
+          <video ref={videoRef} className="scanner-video" autoPlay playsInline muted aria-label="Live camera preview" />
           <div className="scanner-overlay">
             <div className="scan-corner scan-corner--tl" /><div className="scan-corner scan-corner--tr" /><div className="scan-corner scan-corner--bl" /><div className="scan-corner scan-corner--br" />
-            <span>Center your entire meal</span>
+            <span>{cameraReady ? "Center your entire meal" : cameraError ? "Use upload if camera is blocked" : "Starting camera…"}</span>
           </div>
           <button type="button" className="stage-back" onClick={onBack} aria-label="Go back"><ArrowLeft size={20} /></button>
-          <div className="scanner-top-label"><ScanLine size={16} /> {mode === "barcode" ? "Barcode scanner" : mode === "label" ? "Nutrition label" : "Live preview"}</div>
+          <div className="scanner-top-label"><ScanLine size={16} /> {mode === "barcode" ? "Barcode scanner" : mode === "label" ? "Nutrition label" : cameraReady ? "Live camera" : "Starting camera"}</div>
           <button type="button" className="flash-button" aria-label="Toggle flash"><span>ϟ</span></button>
           {mode === "barcode" && <form className="barcode-panel" onSubmit={(event) => { event.preventDefault(); onBarcode(barcode); }}><strong>Scan a product</strong><span>Introduce el código de barras para consultar sus valores.</span><input value={barcode} onChange={(event) => setBarcode(event.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="Ej. 3017624010701" aria-label="Barcode" /><button type="submit" className="dark-button">Consultar producto</button></form>}
           {analyzing && <div className="scanner-processing"><div className="processing-spinner" /><strong>Analyzing your meal</strong><span>Identifying ingredients and portions</span></div>}
+          {cameraError && !analyzing && <div className="scanner-error scanner-error--camera"><Camera size={16} /><span>{cameraError}</span></div>}
           {error && !analyzing && <div className="scanner-error"><Info size={16} /><span>{error}</span></div>}
           <div className="scanner-controls">
             <div className="control-modes">
               <label className={`control-mode ${mode === "food" ? "control-mode--active" : ""}`} onClick={() => setMode("food")}><Camera size={18} /><span>Scan food</span><input type="file" accept="image/*" capture="environment" onChange={onUpload} /></label>
               <button type="button" className={`control-mode ${mode === "barcode" ? "control-mode--active" : ""}`} onClick={() => setMode("barcode")}><Barcode size={18} /><span>Barcode</span></button>
-              <button type="button" className="shutter" onClick={() => onScan(mode === "label" ? "label" : "food")} aria-label="Take a photo"><span /></button>
+              <button type="button" className="shutter" onClick={capturePhoto} aria-label="Take a photo"><span /></button>
               <label className={`control-mode ${mode === "label" ? "control-mode--active" : ""}`} onClick={() => setMode("label")}><Tags size={18} /><span>Food label</span><input type="file" accept="image/*" onChange={onUpload} /></label>
               <label className="control-mode"><BookOpen size={18} /><span>Library</span><input type="file" accept="image/*" onChange={onUpload} /></label>
             </div>
@@ -486,13 +541,14 @@ export default function CalCulatorApp({ user, plan, onPlanSave, onSignOut }: Cal
     setScanError(null);
   };
 
-  const showResult = async (mode: ScanMode = "food") => {
+  const showResult = async (mode: ScanMode = "food", capturedImage?: string) => {
     if (analyzing) return;
     setServings(1);
     setScanError(null);
     setAnalyzing(true);
     try {
-      const imageDataUrl = await imageToDataUrl(scanPreview);
+      const imageDataUrl = capturedImage || await imageToDataUrl(scanPreview);
+      if (capturedImage) setScanPreview(capturedImage);
       const response = await fetch("/api/analyze-food", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
