@@ -254,3 +254,13 @@ button:focus-visible { outline: 3px solid rgba(255, 91, 84, 0.35); outline-offse
 @media (max-width: 680px) { .water-card { grid-template-columns: 1fr; gap: 15px; padding: 18px 15px; margin-top: 12px; border-radius: 18px; }.water-actions { justify-content: space-between; }.water-actions .water-add-button { flex: 1; }.water-progress i { flex: 1; } }
 
 .food-thumbnail-placeholder { display: grid; place-items: center; width: 100%; height: 100%; color: var(--coral); background: var(--coral-soft); }
+
+/* Swipe actions for the daily food log */
+.food-row-swipe { position: relative; overflow: hidden; border-top: 1px solid var(--line); background: var(--surface); }
+.food-row-swipe .food-row { position: relative; z-index: 1; width: 100%; border-top: 0; background: var(--surface); transition: transform .24s cubic-bezier(.22,.8,.28,1); touch-action: pan-y; }
+.food-row-actions { position: absolute; z-index: 0; inset: 0 0 0 auto; display: flex; align-items: center; justify-content: center; width: 116px; color: var(--coral); background: var(--coral-soft); }
+.food-row-delete-trigger { display: grid; place-items: center; gap: 4px; min-width: 74px; min-height: 58px; padding: 7px; border: 0; border-radius: 12px; color: var(--coral); background: transparent; cursor: pointer; font: inherit; font-size: 10px; font-weight: 750; }
+.food-row-delete-trigger:hover { background: rgba(255,255,255,.55); }.food-row-delete-trigger:active, .food-row-confirm-delete:active, .food-row-confirm-cancel:active { transform: scale(.97); }
+.food-row-confirmation { display: grid; gap: 7px; width: 100%; padding: 0 10px; text-align: center; }.food-row-confirmation strong { display: block; color: var(--ink); font-size: 9px; line-height: 1.25; }.food-row-confirmation > div { display: flex; justify-content: center; gap: 5px; }
+.food-row-confirm-cancel, .food-row-confirm-delete { min-height: 27px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font: inherit; font-size: 9px; font-weight: 750; transition: transform .2s ease, filter .2s ease; }.food-row-confirm-cancel { color: var(--ink); background: var(--surface); }.food-row-confirm-delete { display: inline-flex; align-items: center; gap: 4px; color: #fff; border-color: var(--coral); background: var(--coral); }.food-row-confirm-delete:hover { filter: brightness(.96); }.food-row-swipe--confirming .food-row-actions { width: 220px; }
+@media (max-width: 680px) { .food-row-swipe .food-row { padding-top: 14px; padding-bottom: 14px; }.food-row-actions { width: 112px; }.food-row-swipe--confirming .food-row-actions { width: 220px; }.food-row-confirmation { padding: 0 8px; } }

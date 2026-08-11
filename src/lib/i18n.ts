@@ -263,3 +263,23 @@ const waterTranslations: Record<LanguageCode, WaterCopy> = {
 export function getWaterCopy(language: LanguageCode) {
   return waterTranslations[language] || waterTranslations.en;
 }
+
+export type FoodActionCopy = {
+  delete: string;
+  confirm: string;
+  cancel: string;
+  confirmDelete: string;
+};
+
+const foodActionTranslations: Record<LanguageCode, FoodActionCopy> = {
+  en: { delete: "Delete", confirm: "Delete meal", cancel: "Cancel", confirmDelete: "Remove this meal from the day?" },
+  es: { delete: "Borrar", confirm: "Borrar comida", cancel: "Cancelar", confirmDelete: "¿Quitar esta comida del día?" },
+  eu: { delete: "Ezabatu", confirm: "Bazkaria ezabatu", cancel: "Utzi", confirmDelete: "Bazkari hau egunetik kendu?" },
+  fr: { delete: "Supprimer", confirm: "Supprimer le repas", cancel: "Annuler", confirmDelete: "Retirer ce repas de la journée ?" },
+  de: { delete: "Löschen", confirm: "Mahlzeit löschen", cancel: "Abbrechen", confirmDelete: "Diese Mahlzeit aus dem Tag entfernen?" },
+  "es-419": { delete: "Borrar", confirm: "Borrar comida", cancel: "Cancelar", confirmDelete: "¿Quitar esta comida del día?" },
+};
+
+export function getFoodActionCopy(language: LanguageCode) {
+  return foodActionTranslations[language] || foodActionTranslations.en;
+}

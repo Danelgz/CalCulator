@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } fro
 import type { User } from "firebase/auth";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { demoAnalysis, scaleAnalysis, type FoodAnalysis } from "@/lib/nutrition";
-import { accentOptions, getCoachCopy, getConversationCopy, getCopy, getLocale, getVoiceCopy, getVoiceSettingsCopy, getWaterCopy, themeOptions, type AppCopy, type AppPreferences, type CoachCopy, type LanguageCode, type WaterCopy } from "@/lib/i18n";
+import { accentOptions, getCoachCopy, getConversationCopy, getCopy, getFoodActionCopy, getLocale, getVoiceCopy, getVoiceSettingsCopy, getWaterCopy, themeOptions, type AppCopy, type AppPreferences, type CoachCopy, type FoodActionCopy, type LanguageCode, type WaterCopy } from "@/lib/i18n";
 import { db } from "@/lib/firebase";
 import type { ActivityLevel, DailyGoals, GoalType, PlanInputs, Sex, UserPlan } from "@/lib/plan";
 import {
@@ -40,6 +40,7 @@ import {
   Sparkles,
   Square,
   Tags,
+  Trash2,
   Utensils,
   Volume2,
   Wheat,
@@ -234,22 +235,66 @@ function MacroCard({ label, value, target, color, icon: Icon }: { label: string;
   );
 }
 
-function FoodRow({ food, onSelect, copy }: { food: FoodEntry; onSelect: () => void; copy: AppCopy }) {
+function FoodRow({ food, onSelect, onDelete, copy, actionCopy }: { food: FoodEntry; onSelect: () => void; onDelete: () => void; copy: AppCopy; actionCopy: FoodActionCopy }) {
+  const [offset, setOffset] = useState(0);
+  const [confirming, setConfirming] = useState(false);
+  const touchStartX = useRef<number | null>(null);
+  const swipeHandled = useRef(false);
+  const setRowOffset = (next: number) => setOffset(Math.min(0, Math.max(-116, next)));
+  const handleTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    touchStartX.current = event.touches[0]?.clientX ?? null;
+    swipeHandled.current = false;
+  };
+  const handleTouchMove = (event: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartX.current === null || confirming) return;
+    const delta = event.touches[0].clientX - touchStartX.current;
+    if (delta < -8) {
+      swipeHandled.current = true;
+      setRowOffset(delta);
+    }
+  };
+  const handleTouchEnd = () => {
+    if (touchStartX.current === null || confirming) return;
+    setRowOffset(offset < -58 ? -116 : 0);
+    touchStartX.current = null;
+  };
+  const handleRowClick = () => {
+    if (swipeHandled.current || offset < 0) {
+      swipeHandled.current = false;
+      setRowOffset(0);
+      return;
+    }
+    onSelect();
+  };
+  const startConfirmation = () => {
+    setConfirming(true);
+    setOffset(-220);
+  };
+  const cancelConfirmation = () => {
+    setConfirming(false);
+    setRowOffset(0);
+  };
+
   return (
-    <button type="button" className="food-row" onClick={onSelect}>
-      <div className="food-thumbnail">{food.image ? <Image src={food.image} alt="" fill sizes="64px" unoptimized={food.image.startsWith("data:") || food.image.startsWith("blob:")} /> : <span className="food-thumbnail-placeholder"><Utensils size={19} /></span>}</div>
-      <div className="food-info">
-        <strong>{food.name}</strong>
-        <span><Clock3 size={14} /> {food.time}</span>
-        <span><Flame size={14} /> {food.calories} {copy.caloriesConsumed.toLowerCase()}</span>
+    <div className={`food-row-swipe ${confirming ? "food-row-swipe--confirming" : ""}`} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
+      <div className="food-row-actions">
+        {!confirming ? <button type="button" className="food-row-delete-trigger" onClick={startConfirmation}><Trash2 size={16} /><span>{actionCopy.delete}</span></button> : <div className="food-row-confirmation"><strong>{actionCopy.confirmDelete}</strong><div><button type="button" className="food-row-confirm-cancel" onClick={cancelConfirmation}>{actionCopy.cancel}</button><button type="button" className="food-row-confirm-delete" onClick={onDelete}><Check size={14} /> {actionCopy.confirm}</button></div></div>}
       </div>
-      <div className="food-macros">
-        <span><b className="macro-dot macro-dot--coral" />{food.protein}g<small>{copy.protein}</small></span>
-        <span><b className="macro-dot macro-dot--orange" />{food.carbs}g<small>{copy.carbs}</small></span>
-        <span><b className="macro-dot macro-dot--blue" />{food.fats}g<small>{copy.fats}</small></span>
-      </div>
-      <ChevronRight size={20} className="food-chevron" />
-    </button>
+      <button type="button" className="food-row" onClick={handleRowClick} style={{ transform: `translateX(${confirming ? -220 : offset}px)` }}>
+        <div className="food-thumbnail">{food.image ? <Image src={food.image} alt="" fill sizes="64px" unoptimized={food.image.startsWith("data:") || food.image.startsWith("blob:")} /> : <span className="food-thumbnail-placeholder"><Utensils size={19} /></span>}</div>
+        <div className="food-info">
+          <strong>{food.name}</strong>
+          <span><Clock3 size={14} /> {food.time}</span>
+          <span><Flame size={14} /> {food.calories} {copy.caloriesConsumed.toLowerCase()}</span>
+        </div>
+        <div className="food-macros">
+          <span><b className="macro-dot macro-dot--coral" />{food.protein}g<small>{copy.protein}</small></span>
+          <span><b className="macro-dot macro-dot--orange" />{food.carbs}g<small>{copy.carbs}</small></span>
+          <span><b className="macro-dot macro-dot--blue" />{food.fats}g<small>{copy.fats}</small></span>
+        </div>
+        <ChevronRight size={20} className="food-chevron" />
+      </button>
+    </div>
   );
 }
 
@@ -275,7 +320,7 @@ function WaterCard({ glasses, onChange, waterCopy }: { glasses: number; onChange
   );
 }
 
-function TodayScreen({ foods, goals, water, onWaterChange, waterCopy, selectedDate, onSelectDate, onScan, onManual, onSelectFood, copy, locale }: { foods: FoodEntry[]; goals: DailyGoals; water: number; onWaterChange: (next: number) => void; waterCopy: WaterCopy; selectedDate: string; onSelectDate: (next: string) => void; onScan: () => void; onManual: () => void; onSelectFood: () => void; copy: AppCopy; locale: string }) {
+function TodayScreen({ foods, goals, water, onWaterChange, waterCopy, selectedDate, onSelectDate, onScan, onManual, onSelectFood, onDeleteFood, copy, locale, actionCopy }: { foods: FoodEntry[]; goals: DailyGoals; water: number; onWaterChange: (next: number) => void; waterCopy: WaterCopy; selectedDate: string; onSelectDate: (next: string) => void; onScan: () => void; onManual: () => void; onSelectFood: () => void; onDeleteFood: (food: FoodEntry) => void; copy: AppCopy; locale: string; actionCopy: FoodActionCopy }) {
   const consumed = foods.reduce((total, food) => ({ protein: total.protein + food.protein, carbs: total.carbs + food.carbs, fats: total.fats + food.fats }), { protein: 0, carbs: 0, fats: 0 });
   const macroCards = [
     { label: copy.protein, value: consumed.protein, target: goals.protein, color: "coral", icon: Utensils },
@@ -303,7 +348,7 @@ function TodayScreen({ foods, goals, water, onWaterChange, waterCopy, selectedDa
           {foods.length > 0 && <button type="button" className="text-button" onClick={onScan}>{copy.viewAll} <ChevronRight size={16} /></button>}
         </div>
         <div className="food-list">
-          {foods.length === 0 ? <div className="food-empty"><div className="food-empty-icon"><Camera size={20} /></div><div><strong>{copy.noMeals}</strong><span>{copy.noMealsDescription}</span></div><button type="button" className="secondary-button" onClick={onScan}>{copy.scanFirstMeal}</button></div> : foods.map((food) => <FoodRow key={`${food.name}-${food.time}`} food={food} onSelect={onSelectFood} copy={copy} />)}
+          {foods.length === 0 ? <div className="food-empty"><div className="food-empty-icon"><Camera size={20} /></div><div><strong>{copy.noMeals}</strong><span>{copy.noMealsDescription}</span></div><button type="button" className="secondary-button" onClick={onScan}>{copy.scanFirstMeal}</button></div> : foods.map((food) => <FoodRow key={`${food.name}-${food.time}`} food={food} onSelect={onSelectFood} onDelete={() => onDeleteFood(food)} copy={copy} actionCopy={actionCopy} />)}
         </div>
       </section>
       <section className="tip-strip">
@@ -820,6 +865,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   const conversationCopy = getConversationCopy(preferences.language);
   const locale = getLocale(preferences.language);
   const waterCopy = getWaterCopy(preferences.language);
+  const actionCopy = getFoodActionCopy(preferences.language);
   const [screen, setScreen] = useState<Screen>("today");
   const [foods, setFoods] = useState<FoodEntry[]>([]);
   const [scanPreview, setScanPreview] = useState("/food/pancakes.png");
@@ -994,6 +1040,9 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
   const adjustWater = (next: number) => {
     setWaterByDate((current) => ({ ...current, [selectedDate]: Math.max(0, Math.min(12, next)) }));
   };
+  const deleteFood = (foodToDelete: FoodEntry) => {
+    setFoods((current) => current.filter((food) => food !== foodToDelete));
+  };
   const clearLocalData = () => {
     setFoods([]);
     setRecipes([]);
@@ -1015,7 +1064,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
       <div className={`sidebar-wrap ${mobileSidebar ? "sidebar-wrap--open" : ""}`}><Sidebar screen={screen} onNavigate={navigate} user={user} plan={plan} onSignOut={onSignOut} copy={copy} coachCopy={coachCopy} /></div>
       <div className="app-content">
         <Header onMenu={() => setMobileSidebar(true)} title={screen === "today" ? copy.today : screen === "scan" ? copy.scanFood : screen === "result" ? copy.nutritionResult : screen === "manual" ? copy.addFood : screen === "plan" ? copy.dailyGoals : screen === "progress" ? copy.progress : screen === "coach" ? coachCopy.title : copy.settings} />
-        {screen === "today" && <TodayScreen foods={foods.filter((food) => food.date === selectedDate)} goals={goals} water={waterByDate[selectedDate] || 0} onWaterChange={adjustWater} waterCopy={waterCopy} selectedDate={selectedDate} onSelectDate={setSelectedDate} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} copy={copy} locale={locale} />}
+        {screen === "today" && <TodayScreen foods={foods.filter((food) => food.date === selectedDate)} goals={goals} water={waterByDate[selectedDate] || 0} onWaterChange={adjustWater} waterCopy={waterCopy} selectedDate={selectedDate} onSelectDate={setSelectedDate} onScan={() => navigate("scan")} onManual={() => navigate("manual")} onSelectFood={() => navigate("result")} onDeleteFood={deleteFood} copy={copy} locale={locale} actionCopy={actionCopy} />}
         {screen === "scan" && <ScanScreen preview={scanPreview} frozen={scanFrozen} onScan={showResult} onBarcode={lookupBarcode} onBack={() => navigate("today")} onUpload={handleUpload} analyzing={analyzing} error={scanError} />}
         {screen === "result" && <ResultScreen analysis={analysis} preview={scanPreview} servings={servings} onServingsChange={setServings} onDone={saveMeal} onFix={() => navigate("scan")} onEditTotal={editTotal} onEditItemGrams={editItemGrams} />}
         {screen === "manual" && <ManualScreen recipes={recipes} onBack={() => navigate("today")} onCreate={createManualFood} onSaveRecipe={saveRecipe} />}
