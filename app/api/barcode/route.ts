@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/serverAuth";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const user = await requireUser(request);
+  if (user instanceof NextResponse) return user;
+
   let body: { barcode?: unknown };
   try {
     body = await request.json();

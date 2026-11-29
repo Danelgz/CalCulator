@@ -62,6 +62,10 @@ type FoodEntry = {
 
 type ManualFood = { name: string; calories: number; protein: number; carbs: number; fats: number; amount: string };
 
+async function authenticatedJsonHeaders(user: User) {
+  return { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` };
+}
+
 function dateKey(date: Date) {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -534,7 +538,7 @@ function CoachScreen({ user, plan, foods, language, assistantVoice, assistantVoi
     void persistConversations(conversationsWithUser, activeConversation.id);
     setBusy(true);
     try {
-      const response = await fetch("/api/ai-coach", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, language, attachmentDataUrl: nextAttachment?.dataUrl, plan: { calories: plan.calories, protein: plan.protein, carbs: plan.carbs, fats: plan.fats, goal: plan.goal, activity: plan.activity }, recentMeals: foods.slice(0, 8).map((food) => ({ name: food.name, calories: food.calories, protein: food.protein, carbs: food.carbs, fats: food.fats, date: food.date })) }) });
+      const response = await fetch("/api/ai-coach", { method: "POST", headers: await authenticatedJsonHeaders(user), body: JSON.stringify({ message, language, attachmentDataUrl: nextAttachment?.dataUrl, plan: { calories: plan.calories, protein: plan.protein, carbs: plan.carbs, fats: plan.fats, goal: plan.goal, activity: plan.activity }, recentMeals: foods.slice(0, 8).map((food) => ({ name: food.name, calories: food.calories, protein: food.protein, carbs: food.carbs, fats: food.fats, date: food.date })) }) });
       const data = await response.json() as { answer?: string; error?: string };
       if (!response.ok || !data.answer) throw new Error(data.error || "No hemos podido obtener una respuesta.");
       const withAssistantMessage = [...withUserMessage, { role: "assistant" as const, content: data.answer || "" }];
@@ -963,7 +967,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
       const imageDataUrl = capturedImage || await imageToDataUrl(scanPreview);
       const response = await fetch("/api/analyze-food", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authenticatedJsonHeaders(user),
         body: JSON.stringify({ imageDataUrl, mode }),
       });
       const data = await response.json() as FoodAnalysis & { error?: string };
@@ -981,7 +985,7 @@ export default function CalCulatorApp({ user, plan, preferences, onPreferencesSa
     setScanError(null);
     setAnalyzing(true);
     try {
-      const response = await fetch("/api/barcode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ barcode }) });
+      const response = await fetch("/api/barcode", { method: "POST", headers: await authenticatedJsonHeaders(user), body: JSON.stringify({ barcode }) });
       const data = await response.json() as FoodAnalysis & { error?: string };
       if (!response.ok) throw new Error(data.error || "No se pudo consultar el producto.");
       setAnalysis(data);

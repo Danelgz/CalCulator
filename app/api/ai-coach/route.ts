@@ -1,5 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/serverAuth";
+import { reserveAiRequest } from "@/lib/serverAiQuota";
 
 export const runtime = "nodejs";
 
@@ -30,6 +32,9 @@ function parseAttachment(value: unknown) {
 }
 
 export async function POST(request: Request) {
+  const user = await requireUser(request);
+  if (user instanceof NextResponse) return user;
+
   if (!process.env.GEMINI_API_KEY) {
     return NextResponse.json({ error: "Falta configurar GEMINI_API_KEY en Vercel." }, { status: 503 });
   }
@@ -49,6 +54,9 @@ export async function POST(request: Request) {
   const language = cleanText(body.language, 20) || "es";
   const attachmentInstruction = attachment?.mimeType.startsWith("audio/") ? "The user attached an audio note. Understand or transcribe its request before answering." : attachment ? "The user attached a food image. Identify what is useful in it, estimate portions carefully, and explain uncertainty." : "";
   const prompt = `You are CalCulator AI Coach, a warm and practical nutrition assistant. Answer in the requested language: ${language}. The user wants useful, realistic food guidance and may ask you to create a one-day or multi-day diet. Use their personalized targets and recent meals when useful. If creating a diet, show meals with approximate portions, calories, protein, carbs and fats, and a daily total compared with the target. Prefer ordinary foods, flexible swaps and concise structure. Never diagnose, prescribe treatment, encourage extreme restriction, or claim that image estimates are exact. Mention uncertainty when relevant and recommend a qualified professional for medical conditions, pregnancy, eating-disorder concerns or major dietary changes. Do not say you changed their saved plan: only suggest ideas. ${attachmentInstruction}\n\nUser plan context:\n${safeContext(body.plan)}\n\nRecent meals context:\n${safeContext(body.recentMeals)}\n\nUser message:\n${message || "Please help me understand the attached file."}`;
+
+  const throttled = await reserveAiRequest(user.uid);
+  if (throttled) return throttled;
 
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   try {
