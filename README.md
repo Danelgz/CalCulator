@@ -32,13 +32,13 @@ CalCulator es un diario nutricional web construido con Next.js, Firebase y Verce
 
 Abre [http://localhost:3000](http://localhost:3000).
 
-Sin `GEMINI_API_KEY`, la interfaz sigue disponible pero el análisis visual muestra un aviso de configuración en lugar de fingir un resultado.
+Configura también `FIREBASE_SERVICE_ACCOUNT_KEY` para usar Gemini. Debe ser el JSON de una cuenta de servicio del mismo proyecto con permisos de lectura y escritura en Firestore. Si falta la clave de Gemini o el servidor no puede comprobar la cuota, la IA devuelve un 503.
 
 ## Vercel
 
 El proyecto está conectado al repositorio privado de GitHub y a Vercel. `GEMINI_API_KEY` y las variables públicas de Firebase ya están configuradas en producción; `GEMINI_FOOD_MODEL` es opcional y por defecto usa `gemini-3.1-flash-lite`.
 
-Las credenciales de Gemini se usan únicamente en `app/api/analyze-food/route.ts` y nunca se exponen al navegador.
+Las rutas de Gemini requieren un token de Firebase y comparten un límite de 6 solicitudes por minuto y 40 por día por cuenta, con un máximo de 250 solicitudes al día para toda la app. El día se reinicia a medianoche UTC. Guarda ambas claves en el servidor. Si configuras `ALLOWED_EMAILS`, las rutas de la API solo admiten cuentas de esa lista con el correo verificado.
 
 ## Firebase
 

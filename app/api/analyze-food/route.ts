@@ -1,5 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/serverAuth";
+import { reserveAiRequest } from "@/lib/serverAiQuota";
 import type { FoodAnalysis } from "@/lib/nutrition";
 
 export const runtime = "nodejs";
@@ -89,6 +91,9 @@ function normalizeAnalysis(value: unknown): FoodAnalysis {
 }
 
 export async function POST(request: Request) {
+  const user = await requireUser(request);
+  if (user instanceof NextResponse) return user;
+
   if (!process.env.GEMINI_API_KEY) {
     return NextResponse.json({ error: "Falta configurar GEMINI_API_KEY en Vercel." }, { status: 503 });
   }
@@ -106,6 +111,9 @@ export async function POST(request: Request) {
   }
 
   const mode = body.mode === "label" ? "nutrition label" : "food photo";
+  const throttled = await reserveAiRequest(user.uid);
+  if (throttled) return throttled;
+
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
   try {
