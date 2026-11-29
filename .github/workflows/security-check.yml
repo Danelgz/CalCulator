@@ -16,15 +16,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - name: Resolve patched dependencies
-        run: npm install --package-lock-only --ignore-scripts --no-audit
-      - uses: actions/upload-artifact@v4
-        with:
-          name: patched-npm-lock
-          path: |
-            package.json
-            package-lock.json
-          retention-days: 1
       - run: npm ci --ignore-scripts --no-audit
       - run: npm run build
         env:
